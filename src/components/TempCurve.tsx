@@ -36,19 +36,21 @@ export function TempCurve({ hourly }: { hourly: HourlyPoint[] }) {
       <path d={area} fill="url(#curveFill)" />
       <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
 
-      {/* 刻度：时间在下，温度在上 */}
+      {/* 刻度：时间在下，温度在上。"现在"比时间宽，紧挨的下一个刻度只标温度不标时间 */}
       {hourly.map((h, i) =>
         i % TICK_EVERY === 0 ? (
           <g key={h.time}>
             {/* 首尾刻度靠边对齐，避免被裁掉 */}
-            <text
-              x={sx(i)}
-              y={H - 6}
-              textAnchor={i === 0 ? "start" : i === hourly.length - 1 ? "end" : "middle"}
-              className="curveTick"
-            >
-              {i === 0 ? "现在" : hhmm(h.time)}
-            </text>
+            {i !== TICK_EVERY && (
+              <text
+                x={sx(i)}
+                y={H - 6}
+                textAnchor={i === hourly.length - 1 ? "end" : "middle"}
+                className="curveTick"
+              >
+                {i === 0 ? "现在" : hhmm(h.time)}
+              </text>
+            )}
             <text
               x={sx(i)}
               y={sy(h.temp) - 7}
