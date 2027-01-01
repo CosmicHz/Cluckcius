@@ -1,0 +1,86 @@
+# 推送 v* 标签时三平台打包并直接发布 GitHub Release。
+# 四个任务并行、互不拖累（fail-fast: false）：哪个平台挂了 release 就暂时少哪个包，
+# 重跑失败的 job 会把缺的包补进同一个 release。
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  # 先把关：标签要和 package.json 的版本对上，类型检查 / 单测全过才开打包
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install
+      - name: 标签必须等于 package.json 的版本
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "${{ github.ref_name }}" ]; then
+            echo "标签是 ${{ github.ref_name }}，package.json 里是 $version，两边不一致" >&2
+            exit 1
+          fi
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+          # macos-latest 是 Apple Silicon 的机器，Intel 包靠 cross target 出
+          - platform: macos-latest
+            targets: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - platform: macos-latest
+            targets: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - platform: ubuntu-latest
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - name: 装 Linux 打包依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install
+      # 打包目标由 tauri.conf.json / tauri.<platform>.conf.json 决定：
+      # Windows 出 NSIS 安装包，macOS 出 app + dmg，Linux 出 deb + appimage
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 盯冻鸡 ${{ github.ref_name }}
+          releaseBody: 下载对应平台的安装包安装即可。macOS / Linux 的包没在实机上验证过，遇到问题请提 issue。
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
