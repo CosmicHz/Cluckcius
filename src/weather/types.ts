@@ -1,6 +1,14 @@
 /** 温度单位 */
 export type Unit = "c" | "f";
 
+/**
+ * 地点是怎么来的：
+ *   auto      IP 自动定位（每次启动重新检测，带着笔记本出差也会跟着变）
+ *   user      用户在设置里手选的城市（不再自动改）
+ *   fallback  定位失败时的默认城市（北京）
+ */
+export type PlaceSource = "auto" | "user" | "fallback";
+
 /** 一个地点（城市搜索结果 / IP 定位结果） */
 export interface Place {
   name: string;

@@ -2,107 +2,162 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   availableMonitors,
+  currentMonitor,
   getCurrentWindow,
   LogicalSize,
   PhysicalPosition,
-  type Monitor,
-  type PhysicalPosition as Position,
+  primaryMonitor,
 } from "@tauri-apps/api/window";
 import { isTauri } from "./http";
 
 /**
- * 窗口尺寸（逻辑像素）。卡片四周留 12px 透明边给 CSS 阴影，
- * 卡片本身的尺寸 = 窗口尺寸 - 24。tauri.conf.json 里的初始尺寸要与 COMPACT_SIZE 一致。
+ * 三种形态（尺寸均为逻辑像素）：
+ *   idle     待机：只有温度计 + 小鸡，窗口透明无边框
+ *   hover    悬停：小鸡旁边多一个气泡（温度 / 体感 / 地点）
+ *   details  点击：小鸡下方多一个详情面板
+ * 所有形态都以"小鸡左上角"（anchor）为锚点，弹出层按屏幕空间决定往哪边展开。
  */
-export const COMPACT_SIZE = { width: 330, height: 190 };
-export const EXPANDED_SIZE = { width: 360, height: 540 };
-/** 卡片阴影过渡时长，要和 app.css 里的 transition 对上 */
-export const COLLAPSE_ANIMATION_MS = 220;
+export const PAD = 6;
+export const GAP = 8;
+export const WIDGET = { width: 128, height: 120 };
+export const TOOLTIP = { width: 170, height: 66 };
+export const PANEL = { width: 320, height: 400 };
 
-export interface AppSettings {
-  pinned: boolean;
-  autostart: boolean;
+export type Mode = "idle" | "hover" | "details";
+export type HDir = "right" | "left";
+export type VDir = "down" | "up";
+
+export interface Layout {
+  mode: Mode;
+  /** 水平弹出方向；idle 下无所谓 */
+  hDir: HDir;
+  /** 垂直弹出方向；idle / hover 下无所谓 */
+  vDir: VDir;
 }
 
-const noop: UnlistenFn = () => {};
-const win = () => getCurrentWindow();
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export const IDLE_LAYOUT: Layout = { mode: "idle", hDir: "right", vDir: "down" };
+
+export function windowSize(mode: Mode): { width: number; height: number } {
+  const idle = { width: WIDGET.width + PAD * 2, height: WIDGET.height + PAD * 2 };
+  switch (mode) {
+    case "idle":
+      return idle;
+    case "hover":
+      return { width: idle.width + GAP + TOOLTIP.width, height: idle.height };
+    case "details":
+      return {
+        width: Math.max(idle.width, PANEL.width + PAD * 2),
+        height: idle.height + GAP + PANEL.height,
+      };
+  }
+}
+
+/** 小鸡左上角在窗口内的偏移 */
+export function widgetOffset(layout: Layout): Point {
+  const size = windowSize(layout.mode);
+  return {
+    x: layout.hDir === "right" ? PAD : size.width - PAD - WIDGET.width,
+    y: layout.vDir === "down" ? PAD : size.height - PAD - WIDGET.height,
+  };
+}
+
+/** 把窗口摆成指定形态，保持小鸡在屏幕上的位置（anchor，物理像素）不动 */
+export async function applyLayout(anchor: Point, layout: Layout): Promise<void> {
+  if (!isTauri()) return;
+  const w = getCurrentWindow();
+  const size = windowSize(layout.mode);
+  const off = widgetOffset(layout);
+  const sf = await w.scaleFactor();
+  await w.setSize(new LogicalSize(size.width, size.height));
+  await w.setPosition(
+    new PhysicalPosition(anchor.x - Math.round(off.x * sf), anchor.y - Math.round(off.y * sf)),
+  );
+}
+
+/** 当前小鸡左上角的屏幕坐标 */
+export async function currentAnchor(layout: Layout): Promise<Point> {
+  if (!isTauri()) return { x: 0, y: 0 };
+  const w = getCurrentWindow();
+  const [pos, sf] = await Promise.all([w.outerPosition(), w.scaleFactor()]);
+  const off = widgetOffset(layout);
+  return { x: pos.x + Math.round(off.x * sf), y: pos.y + Math.round(off.y * sf) };
+}
+
+/** 按屏幕空间决定弹出方向：放得下就向右 / 向下，放不下翻到另一边 */
+export async function chooseLayout(mode: Mode, anchor: Point): Promise<Layout> {
+  const layout: Layout = { mode, hDir: "right", vDir: "down" };
+  if (!isTauri()) return layout;
+  const [mon, sf] = await Promise.all([currentMonitor(), getCurrentWindow().scaleFactor()]);
+  if (!mon) return layout;
+  const size = windowSize(mode);
+  const phys = (v: number) => Math.round(v * sf);
+  layout.hDir = anchor.x + phys(size.width) <= mon.position.x + mon.size.width ? "right" : "left";
+  layout.vDir = anchor.y + phys(size.height) <= mon.position.y + mon.size.height ? "down" : "up";
+  return layout;
+}
+
+/** 第一次启动：主屏幕中央 */
+export async function defaultAnchor(): Promise<Point> {
+  const mon = isTauri() ? await primaryMonitor() : null;
+  const sf = mon?.scaleFactor ?? 1;
+  const cx = (mon?.position.x ?? 0) + (mon?.size.width ?? 0) / 2;
+  const cy = (mon?.position.y ?? 0) + (mon?.size.height ?? 0) / 2;
+  return { x: Math.round(cx - (WIDGET.width * sf) / 2), y: Math.round(cy - (WIDGET.height * sf) / 2) };
+}
+
+/** 上次的位置至少还有 40px 留在某块屏幕里才恢复 */
+export async function validateAnchor(saved: Point | null): Promise<Point | null> {
+  if (!saved || !isTauri()) return null;
+  const monitors = await availableMonitors();
+  const ok = monitors.some(
+    (m) =>
+      saved.x + 40 > m.position.x &&
+      saved.x < m.position.x + m.size.width - 40 &&
+      saved.y + 40 > m.position.y &&
+      saved.y < m.position.y + m.size.height - 40,
+  );
+  return ok ? saved : null;
+}
 
 /** 首帧渲染完再显示，且不抢焦点（否则每次开机会把当前窗口顶掉） */
 export async function showWithoutFocus(): Promise<void> {
   if (!isTauri()) return;
-  const w = win();
+  const w = getCurrentWindow();
   await w.setFocusable(false);
   await w.show();
   await w.setFocusable(true);
 }
 
-export async function setSize(size: { width: number; height: number }): Promise<void> {
-  if (!isTauri()) return;
-  await win().setSize(new LogicalSize(size.width, size.height));
-  await keepOnScreen();
+export async function startDragging(): Promise<void> {
+  if (isTauri()) await getCurrentWindow().startDragging();
 }
 
-/** 启动时恢复上次的位置；如果那块屏幕已经不在了就保持默认居中 */
-export async function restorePosition(saved: { x: number; y: number } | null): Promise<void> {
-  if (!isTauri() || !saved) return;
-  const monitors = await availableMonitors();
-  // 要求窗口左上角往右下各 60px 都落在某块屏幕内
-  const visible = monitors.some(
-    (m) =>
-      saved.x + 60 > m.position.x &&
-      saved.x < m.position.x + m.size.width - 60 &&
-      saved.y + 60 > m.position.y &&
-      saved.y < m.position.y + m.size.height - 60,
-  );
-  if (visible) await win().setPosition(new PhysicalPosition(saved.x, saved.y));
+const noop: UnlistenFn = () => {};
+
+export function onWindowMoved(handler: (pos: Point) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return Promise.resolve(noop);
+  return getCurrentWindow().onMoved(({ payload }) => handler({ x: payload.x, y: payload.y }));
 }
 
-/** 窗口拖出屏幕、或展开后超出屏幕时拉回来 */
-export async function keepOnScreen(): Promise<void> {
-  if (!isTauri()) return;
-  const w = win();
-  const [pos, size, monitors] = await Promise.all([
-    w.outerPosition(),
-    w.outerSize(),
-    availableMonitors(),
-  ]);
-  const monitor = pickMonitor(monitors, pos);
-  if (!monitor) return;
-  const minX = monitor.position.x;
-  const minY = monitor.position.y;
-  const maxX = Math.max(minX, minX + monitor.size.width - size.width);
-  const maxY = Math.max(minY, minY + monitor.size.height - size.height);
-  const x = clamp(pos.x, minX, maxX);
-  const y = clamp(pos.y, minY, maxY);
-  if (x !== pos.x || y !== pos.y) await w.setPosition(new PhysicalPosition(x, y));
-}
-
-function pickMonitor(monitors: Monitor[], pos: Position): Monitor | null {
-  if (monitors.length === 0) return null;
-  const hit = monitors.find(
-    (m) =>
-      pos.x >= m.position.x &&
-      pos.x < m.position.x + m.size.width &&
-      pos.y >= m.position.y &&
-      pos.y < m.position.y + m.size.height,
-  );
-  if (hit) return hit;
-  // 不在任何屏幕内：取中心离窗口最近的
-  return monitors.reduce((best, m) => {
-    const d = (mm: Monitor) =>
-      Math.hypot(mm.position.x + mm.size.width / 2 - pos.x, mm.position.y + mm.size.height / 2 - pos.y);
-    return d(m) < d(best) ? m : best;
+/** 失去焦点 = 用户点到别处了 */
+export function onWindowBlur(handler: () => void): Promise<UnlistenFn> {
+  if (!isTauri()) return Promise.resolve(noop);
+  return getCurrentWindow().onFocusChanged(({ payload }) => {
+    if (!payload) handler();
   });
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-export function onWindowMoved(handler: (pos: { x: number; y: number }) => void): Promise<UnlistenFn> {
-  if (!isTauri()) return Promise.resolve(noop);
-  return win().onMoved(({ payload }) => handler({ x: payload.x, y: payload.y }));
-}
-
 // ---- 置顶 / 自启：Rust 侧是唯一事实来源，这里只是桥接 ----
+
+export interface AppSettings {
+  pinned: boolean;
+  autostart: boolean;
+}
 
 export async function getSettings(): Promise<AppSettings> {
   return isTauri() ? invoke<AppSettings>("get_settings") : { pinned: true, autostart: false };

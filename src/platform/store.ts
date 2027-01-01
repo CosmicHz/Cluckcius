@@ -1,18 +1,21 @@
 import { load } from "@tauri-apps/plugin-store";
-import type { Unit, Place, WeatherData } from "../weather/types";
+import type { Place, PlaceSource, Unit, WeatherData } from "../weather/types";
 import { isTauri } from "./http";
 
 /** 持久化的用户设置（settings.json 的 `settings` 键） */
 export interface StoredSettings {
-  /** 用户选择的城市；null 表示还没定过（首次启动走 IP 定位） */
+  /** 当前城市；null 表示还没有 */
   place: Place | null;
+  /** 城市来源，决定启动时要不要重新定位；旧版本没有这个字段，当作 auto */
+  placeSource: PlaceSource;
   unit: Unit;
-  /** 窗口左上角的物理像素坐标 */
+  /** 小鸡左上角的屏幕坐标（物理像素） */
   window: { x: number; y: number } | null;
 }
 
 export const DEFAULT_SETTINGS: StoredSettings = {
   place: null,
+  placeSource: "auto",
   unit: "c",
   window: null,
 };
@@ -50,7 +53,12 @@ function getStore(): Promise<KeyValueStore> {
 
 export async function readSettings(): Promise<StoredSettings> {
   const stored = await getStore().then((s) => s.get<Partial<StoredSettings>>("settings"));
-  return { ...DEFAULT_SETTINGS, ...stored };
+  // 旧版本存的 place 没有来源信息：除了明确的 user，一律按 auto 处理（启动时重新定位）
+  const merged: StoredSettings = { ...DEFAULT_SETTINGS, ...stored };
+  if (stored && stored.placeSource === undefined) {
+    merged.placeSource = "auto";
+  }
+  return merged;
 }
 
 export async function writeSettings(settings: StoredSettings): Promise<void> {

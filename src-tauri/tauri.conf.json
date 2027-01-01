@@ -14,8 +14,8 @@
       {
         "label": "main",
         "title": "盯冻鸡",
-        "width": 330,
-        "height": 190,
+        "width": 140,
+        "height": 132,
         "center": true,
         "focus": false,
         "visible": false,

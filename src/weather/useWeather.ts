@@ -9,7 +9,7 @@ import {
 } from "../platform/store";
 import { FALLBACK_PLACE, locateByIp } from "./geocode";
 import { fetchForecast } from "./openMeteo";
-import type { Place, Unit, WeatherData } from "./types";
+import type { Place, PlaceSource, Unit, WeatherData } from "./types";
 
 const REFRESH_MS = 15 * 60_000;
 /** 失败后多久重试 */
@@ -23,6 +23,7 @@ export interface WeatherState {
   error: string | null;
   /** null 表示还没定位好 */
   place: Place | null;
+  placeSource: PlaceSource;
   unit: Unit;
 }
 
@@ -32,8 +33,12 @@ export interface WeatherActions {
   setUnit: (unit: Unit) => Promise<void>;
 }
 
+const samePlace = (a: Place, b: Place) => a.latitude === b.latitude && a.longitude === b.longitude;
+
 /**
- * 天气数据：启动先用缓存，再按 已保存城市 → IP 定位 → 兜底北京 的顺序确定地点并刷新，
+ * 天气数据。
+ * 启动：手选的城市直接用；否则每次都重新 IP 定位（定位不到才退回上次的城市或默认北京）。
+ * 缓存只在地点一致时才先显示，避免闪一下别的城市。
  * 之后每 15 分钟自动刷新（失败则每分钟重试）。
  */
 export function useWeather(): WeatherState & WeatherActions {
@@ -42,6 +47,7 @@ export function useWeather(): WeatherState & WeatherActions {
   const [stale, setStale] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [place, setPlaceState] = useState<Place | null>(null);
+  const [placeSource, setPlaceSource] = useState<PlaceSource>("auto");
   const [unit, setUnitState] = useState<Unit>("c");
 
   const inflight = useRef<Promise<void> | null>(null);
@@ -49,22 +55,40 @@ export function useWeather(): WeatherState & WeatherActions {
   const latest = useRef({ place, unit });
   latest.current = { place, unit };
 
-  // 启动：读缓存和设置；没有城市就定位
+  // 启动：确定地点 → 读缓存 → 触发刷新
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [settings, cached] = await Promise.all([readSettings(), readWeatherCache()]);
+      const settings = await readSettings();
       if (cancelled) return;
-      if (cached) setData(cached);
       setUnitState(settings.unit);
 
-      let next = settings.place;
-      if (!next) {
-        next = (await locateByIp()) ?? FALLBACK_PLACE;
+      let next: Place;
+      let source: PlaceSource;
+      if (settings.place && settings.placeSource === "user") {
+        next = settings.place;
+        source = "user";
+      } else {
+        const detected = await locateByIp();
         if (cancelled) return;
-        await writeSettings({ ...settings, place: next });
+        if (detected) {
+          next = detected;
+          source = "auto";
+        } else if (settings.place) {
+          next = settings.place;
+          source = settings.placeSource;
+        } else {
+          next = FALLBACK_PLACE;
+          source = "fallback";
+        }
+        await writeSettings({ ...settings, place: next, placeSource: source });
+        if (cancelled) return;
       }
-      if (!cancelled) setPlaceState(next);
+      setPlaceState(next);
+      setPlaceSource(source);
+
+      const cached = await readWeatherCache();
+      if (!cancelled && cached && samePlace(cached.place, next)) setData(cached);
     })().catch((e) => setError(e instanceof Error ? e.message : String(e)));
     return () => {
       cancelled = true;
@@ -118,8 +142,9 @@ export function useWeather(): WeatherState & WeatherActions {
 
   const setPlace = useCallback(async (next: Place) => {
     setPlaceState(next);
+    setPlaceSource("user");
     const settings = await readSettings();
-    await writeSettings({ ...settings, place: next });
+    await writeSettings({ ...settings, place: next, placeSource: "user" });
   }, []);
 
   const setUnit = useCallback(async (next: Unit) => {
@@ -128,5 +153,5 @@ export function useWeather(): WeatherState & WeatherActions {
     await writeSettings({ ...settings, unit: next });
   }, []);
 
-  return { data, loading, stale, error, place, unit, refresh, setPlace, setUnit };
+  return { data, loading, stale, error, place, placeSource, unit, refresh, setPlace, setUnit };
 }

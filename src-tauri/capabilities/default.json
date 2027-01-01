@@ -22,8 +22,8 @@
       "allow": [
         { "url": "https://api.open-meteo.com/*" },
         { "url": "https://geocoding-api.open-meteo.com/*" },
-        { "url": "https://ipapi.co/*" },
-        { "url": "http://ip-api.com/*" }
+        { "url": "http://ip-api.com/*" },
+        { "url": "https://ipwho.is/*" }
       ]
     }
   ]

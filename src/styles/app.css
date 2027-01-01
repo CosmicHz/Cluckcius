@@ -1,103 +1,54 @@
 .window {
+  position: relative;
   width: 100vw;
   height: 100vh;
-  padding: 12px; /* 给卡片阴影留的透明边 */
-}
-
-.card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 306px;
-  height: 166px;
-  padding: 14px 18px;
   overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  transition: width 0.22s ease, height 0.22s ease;
 }
 
-.isExpanded .card {
-  width: 336px;
-  height: 516px;
-}
+/* ---------- 待机：桌面上只有温度计 + 小鸡，没有任何底板 ---------- */
 
-/* 顶部的强调色光晕 */
-.card::before {
-  content: "";
+.widget {
   position: absolute;
-  left: 15%;
-  right: 15%;
-  top: -30%;
-  height: 55%;
-  background: radial-gradient(closest-side, var(--accent-soft), transparent);
-  pointer-events: none;
+  cursor: grab;
 }
 
-/* 整张卡片都是拖动区（data-tauri-drag-region 在根上）：
-   子元素默认不接收鼠标事件，这样点到哪里都能拖；控件除外 */
-.card * {
-  pointer-events: none;
-}
-.card button,
-.card input,
-.card .cityList {
-  pointer-events: auto;
+.widget:active {
+  cursor: grabbing;
 }
 
-/* ---------- 紧凑态 ---------- */
-
-.compact {
+.widgetInner {
   display: flex;
-  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.3s ease;
+}
+
+/* 没数据时压暗，表示还没连上 */
+.widgetInner.isDimmed {
+  opacity: 0.55;
+}
+
+.widgetInner .thermo {
   flex: none;
-  height: 138px;
+  width: 26px;
+  height: auto;
+  margin-right: 2px;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
 }
 
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-muted);
-}
-
-.place {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.updated {
+.widgetInner .widgetChicken {
   flex: none;
-  color: var(--text-faint);
+  width: 100px;
+  height: 100px;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
 }
 
-.main {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-height: 0;
-  margin: 2px 0;
-}
-
-/* 温度计：球泡略微越出主行，贴着卡片下沿 */
-.thermo {
-  flex: none;
-  width: 24px;
-  height: 110px;
-  margin: -6px 0 -4px;
-  overflow: visible;
-}
+/* ---------- 温度计 ---------- */
 
 .thermo .tube {
-  fill: rgba(255, 255, 255, 0.05);
-  stroke: rgba(255, 255, 255, 0.14);
+  fill: rgba(255, 255, 255, 0.08);
+  stroke: rgba(255, 255, 255, 0.25);
   stroke-width: 1;
 }
 
@@ -123,97 +74,165 @@
 }
 
 .thermo .tick {
-  stroke: rgba(255, 255, 255, 0.3);
+  stroke: rgba(255, 255, 255, 0.4);
   stroke-width: 1;
   stroke-linecap: round;
 }
 
 .thermo .marker {
-  fill: rgba(255, 255, 255, 0.5);
+  fill: rgba(255, 255, 255, 0.6);
 }
 
-.mascot {
-  flex: none;
-  width: 88px;
-  height: 88px;
+/* ---------- 悬停气泡 ---------- */
+
+.tipWrap {
+  position: absolute;
+  animation: fadeIn 0.15s ease both;
 }
 
-.tempBlock {
-  flex: 1;
-  min-width: 0;
-  text-align: right;
+.tip {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 9px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
-.temp {
-  font-size: 60px;
+.tipRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.tipTemp {
+  font-size: 30px;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: -3px;
-  color: var(--accent);
+  letter-spacing: -1.5px;
   font-variant-numeric: tabular-nums;
   transition: color 0.4s ease;
 }
 
-.temp .unit {
-  margin-left: 3px;
-  font-size: 20px;
+.tipUnit {
+  margin-left: 2px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-muted);
 }
 
-.feels {
-  margin-top: 6px;
+.tipFeels {
   font-size: 12px;
   color: var(--text-muted);
 }
 
-.footer {
+.tipFeels b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tipMeta {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 16px;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
   white-space: nowrap;
 }
 
-.state {
+.tipCond {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-muted);
+}
+
+.tipEmpty {
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---------- 详情面板 ---------- */
+
+.panelWrap {
+  position: absolute;
+  animation: fadeIn 0.18s ease both;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  cursor: grab;
+}
+
+.panelTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.panelCond {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.panelSub {
+  flex: 1;
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.range {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.closeBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1;
   color: var(--text-muted);
 }
 
-.range svg {
-  display: block;
-}
-
-/* ---------- 展开态 ---------- */
-
-.details,
-.settings {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  padding-top: 12px;
-  animation: fadeIn 0.2s ease both;
-}
-
-.details {
-  gap: 10px;
+.closeBtn:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
 }
 
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, 1fr) 26px;
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 
@@ -236,18 +255,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.gear {
-  align-self: stretch;
-  border-radius: 10px;
-  font-size: 16px;
-  color: var(--text-muted);
-}
-
-.gear:hover {
-  background: var(--bg-elevated);
-  color: var(--text);
 }
 
 .section h3 {
@@ -327,16 +334,40 @@
 }
 
 .attrib {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-top: auto;
   font-size: 10px;
   color: var(--text-faint);
 }
 
-/* ---------- 设置 ---------- */
+.attrib .error {
+  color: #ff8a80;
+}
+
+.gear {
+  width: 22px;
+  height: 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.gear:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+/* ---------- 设置（在详情面板内切换） ---------- */
 
 .settings {
-  gap: 10px;
-  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  animation: fadeIn 0.15s ease both;
 }
 
 .sectionHeader {
@@ -398,8 +429,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 92px;
-  margin: -6px 0;
+  max-height: 64px;
   overflow-y: auto;
 }
 

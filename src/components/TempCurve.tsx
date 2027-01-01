@@ -65,17 +65,22 @@ export function TempCurve({ hourly }: { hourly: HourlyPoint[] }) {
       <circle cx={points[0].x} cy={points[0].y} r="4" fill="var(--accent)" />
       <circle cx={points[0].x} cy={points[0].y} r="7" fill="var(--accent)" opacity="0.25" />
 
-      {/* 最高 / 最低 */}
-      {maxIdx % TICK_EVERY !== 0 && (
+      {/* 最高 / 最低：只在刻度标签没覆盖到的地方补一个 */}
+      {maxIdx >= 0 && !nearTick(maxIdx) && (
         <text x={points[maxIdx].x} y={points[maxIdx].y - 7} textAnchor="middle" className="curveTemp">
           {formatTemp(max)}
         </text>
       )}
-      {minIdx % TICK_EVERY !== 0 && (
+      {minIdx >= 0 && !nearTick(minIdx) && (
         <text x={points[minIdx].x} y={points[minIdx].y + 14} textAnchor="middle" className="curveTemp">
           {formatTemp(min)}
         </text>
       )}
     </svg>
   );
+}
+
+/** 左右相邻有没有刻度标签（有的话再画就会叠在一起） */
+function nearTick(index: number): boolean {
+  return [index - 1, index, index + 1].some((i) => i >= 0 && i % TICK_EVERY === 0);
 }
