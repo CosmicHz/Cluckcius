@@ -12,7 +12,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { DetailsPanel } from "./components/DetailsPanel";
 import { HoverTip } from "./components/HoverTip";
 import { Widget } from "./components/Widget";
-import { stateFromCelsius, stateInfo } from "./mascot/states";
+import { resolveState, stateInfo } from "./mascot/states";
 import {
   hitRects,
   hitTest,
@@ -98,10 +98,10 @@ export default function App() {
   const data = weather.data;
   const temp = data?.current.temp;
   const unit = data?.unit ?? "c";
-  // 没数据或数据异常时先按 20°C 的"舒服鸡"显示
+  // 没数据或数据异常时先按 20°C 的"舒服鸡"显示；锁定了状态就一直是锁定的那个
   const celsius =
     typeof temp === "number" && Number.isFinite(temp) ? toCelsius(temp, unit) : 20;
-  const info = stateInfo(stateFromCelsius(celsius));
+  const info = stateInfo(resolveState(weather.lockedState, celsius));
   const precip = data ? wmo(data.current.code).precip : "none";
   const today = data?.daily[0];
   const mode = layout.mode;
@@ -341,6 +341,7 @@ export default function App() {
           todayMin={today ? toCelsius(today.min, unit) : undefined}
           todayMax={today ? toCelsius(today.max, unit) : undefined}
           dimmed={!data}
+          locked={weather.lockedState !== null}
         />
       </div>
 
@@ -367,6 +368,8 @@ export default function App() {
             unit={weather.unit}
             onUnit={weather.setUnit}
             onPlace={weather.setPlace}
+            lockedState={weather.lockedState}
+            onLockedState={weather.setLockedState}
             settings={appSettings}
             onPinned={setPinned}
             onAutostart={setAutostart}

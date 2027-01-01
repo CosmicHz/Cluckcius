@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { STATE_INFO, stateInfo, type ChickenState } from "../mascot/states";
 import type { AppSettings } from "../platform/tauri";
 import { describePlace, searchCities } from "../weather/geocode";
 import type { Place, Unit } from "../weather/types";
@@ -8,6 +9,8 @@ interface Props {
   onUnit: (unit: Unit) => Promise<void>;
   place: Place;
   onPlace: (place: Place) => Promise<void>;
+  lockedState: ChickenState | null;
+  onLockedState: (state: ChickenState | null) => Promise<void>;
   settings: AppSettings;
   onPinned: (value: boolean) => Promise<void>;
   onAutostart: (value: boolean) => Promise<void>;
@@ -17,12 +20,14 @@ interface Props {
   onClose: () => void;
 }
 
-/** 设置面板：城市搜索 / 单位 / 置顶 / 自启 / 刷新 */
+/** 设置面板：城市搜索 / 单位 / 小鸡状态 / 置顶 / 自启 / 刷新 */
 export function Settings({
   unit,
   onUnit,
   place,
   onPlace,
+  lockedState,
+  onLockedState,
   settings,
   onPinned,
   onAutostart,
@@ -129,6 +134,25 @@ export function Settings({
           </button>
         </div>
       </div>
+
+      <div className="field">
+        <span className="fieldLabel">小鸡状态</span>
+        <select
+          className="select"
+          aria-label="小鸡状态"
+          value={lockedState ?? ""}
+          disabled={busy}
+          onChange={(e) => void run(() => onLockedState(e.target.value ? (e.target.value as ChickenState) : null))}
+        >
+          <option value="">跟随温度</option>
+          {Object.values(STATE_INFO).map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {lockedState && <div className="hint">已锁定为「{stateInfo(lockedState).label}」，不再跟温度走</div>}
 
       <label className="field">
         <span className="fieldLabel">始终置顶</span>

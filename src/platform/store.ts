@@ -1,4 +1,5 @@
 import { load } from "@tauri-apps/plugin-store";
+import { isChickenState, type ChickenState } from "../mascot/states";
 import type { Place, PlaceSource, Unit, WeatherData } from "../weather/types";
 import { isTauri } from "./http";
 
@@ -11,6 +12,8 @@ export interface StoredSettings {
   unit: Unit;
   /** 小鸡左上角的屏幕坐标（物理像素） */
   window: { x: number; y: number } | null;
+  /** 锁定的小鸡状态，不再随温度变；null 表示跟着温度走。旧版本没有这个字段 */
+  lockedState: ChickenState | null;
 }
 
 export const DEFAULT_SETTINGS: StoredSettings = {
@@ -18,6 +21,7 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   placeSource: "auto",
   unit: "c",
   window: null,
+  lockedState: null,
 };
 
 /** 只用到 Store 的这三个方法，方便浏览器预览时用 localStorage 顶替 */
@@ -57,6 +61,10 @@ export async function readSettings(): Promise<StoredSettings> {
   const merged: StoredSettings = { ...DEFAULT_SETTINGS, ...stored };
   if (stored && stored.placeSource === undefined) {
     merged.placeSource = "auto";
+  }
+  // 锁定状态不合法（旧版本的数据、手改坏了）就当没锁定
+  if (!isChickenState(merged.lockedState)) {
+    merged.lockedState = null;
   }
   return merged;
 }

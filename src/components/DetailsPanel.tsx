@@ -1,4 +1,5 @@
 import { useState, type MouseEvent } from "react";
+import type { ChickenState } from "../mascot/states";
 import type { AppSettings } from "../platform/tauri";
 import { formatTemp, relativeTime } from "../utils/format";
 import { describePlace } from "../weather/geocode";
@@ -18,6 +19,8 @@ interface Props {
   unit: Unit;
   onUnit: (unit: Unit) => Promise<void>;
   onPlace: (place: Place) => Promise<void>;
+  lockedState: ChickenState | null;
+  onLockedState: (state: ChickenState | null) => Promise<void>;
   settings: AppSettings;
   onPinned: (value: boolean) => Promise<void>;
   onAutostart: (value: boolean) => Promise<void>;
@@ -45,6 +48,8 @@ export function DetailsPanel({
   unit,
   onUnit,
   onPlace,
+  lockedState,
+  onLockedState,
   settings,
   onPinned,
   onAutostart,
@@ -88,6 +93,8 @@ export function DetailsPanel({
           onUnit={onUnit}
           place={data.place}
           onPlace={onPlace}
+          lockedState={lockedState}
+          onLockedState={onLockedState}
           settings={settings}
           onPinned={onPinned}
           onAutostart={onAutostart}

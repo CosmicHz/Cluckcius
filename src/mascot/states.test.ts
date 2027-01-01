@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stateFromCelsius, stateInfo, STATE_INFO } from "./states";
+import { isChickenState, resolveState, stateFromCelsius, stateInfo, STATE_INFO } from "./states";
 
 describe("stateFromCelsius", () => {
   it.each([
@@ -35,5 +35,29 @@ describe("STATE_INFO", () => {
 
   it("冻鸡是招牌状态", () => {
     expect(stateInfo("freezing").label).toBe("冻鸡");
+  });
+});
+
+describe("resolveState", () => {
+  it("没锁定就按温度", () => {
+    expect(resolveState(null, 30)).toBe("hot");
+    expect(resolveState(undefined, -10)).toBe("frozen");
+  });
+
+  it("锁定了就一直是那个状态，不管多少度", () => {
+    expect(resolveState("roasted", -10)).toBe("roasted");
+    expect(resolveState("frozen", 40)).toBe("frozen");
+  });
+});
+
+describe("isChickenState", () => {
+  it("六个状态都算", () => {
+    for (const id of Object.keys(STATE_INFO)) expect(isChickenState(id)).toBe(true);
+  });
+
+  it("别的都不算，包括原型上的属性名", () => {
+    for (const bad of [null, undefined, 1, "", "hot ", "toString", "constructor"]) {
+      expect(isChickenState(bad)).toBe(false);
+    }
   });
 });

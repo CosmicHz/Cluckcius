@@ -14,7 +14,8 @@
    - 天气图标 `src/components/WeatherIcon.tsx`，按 `IconKey` 分支
    - 应用图标 `assets/app-icon.svg` → `pnpm tauri icon assets/app-icon.svg`
 3. **界面文字、注释、commit message 用中文**，标识符和命令用英文。文案要短、口语化（"冻鸡 · 瑟瑟发抖"、"刚刚"）
-4. **温度单位陷阱**：`WeatherData` 里的温度是用户设置的单位的值。小鸡状态和温度计都按摄氏度判断，必须先过 `toCelsius(value, unit)`（`src/utils/format.ts`）
+4. **温度单位陷阱**：`WeatherData` 里的温度是用户设置的单位的值。小鸡状态和温度计都按摄氏度判断，必须先过 `toCelsius(value, unit)`（`src/utils/format.ts`）。
+   用户可以在设置里锁定小鸡状态（`settings.lockedState`），最终状态用 `resolveState(lockedState, celsius)` 算；锁定只影响小鸡和主题色，温度计液面和所有数字永远是真实温度
 5. **单一事实来源**：
    - "始终置顶 / 开机自启"归 Rust（`tray.rs`），前端只能通过 `setPinned` / `setAutostart` 改，并监听 `settings://changed` 同步
    - 其他设置（城市、单位、窗口位置、天气缓存）归前端（`src/platform/store.ts` → `settings.json`）
@@ -117,7 +118,7 @@ useWeather ──► App ──► Widget（待机：Thermometer + Chicken）
 
 应用自己的 command（`get_settings` 等）不需要在 capabilities 里登记，只有插件和 `core:` 的调用要。
 
-持久化：前端 `settings.json`（`settings` 键：place / placeSource / unit / window；`weather` 键：缓存），Rust `tray.json`（`pinned`）。两边刻意分开文件。
+持久化：前端 `settings.json`（`settings` 键：place / placeSource / unit / window / lockedState；`weather` 键：缓存），Rust `tray.json`（`pinned`）。两边刻意分开文件。
 
 ### 网络
 
@@ -142,7 +143,7 @@ IP 定位踩过的坑：`ipapi.co` 在国内被 Cloudflare 拦截；`r.inews.qq.
 
 ## 测试
 
-Vitest 只测纯逻辑（`src/**/*.test.ts`，66 个）：温度 → 状态映射、WMO 天气码、单位换算与取整（-3.5 → -4，不是 JS 默认的 -3）、Open-Meteo 响应归一化（含 null → 0、逐小时截取）、曲线平滑与线性映射、温度计液面比例、布局（小鸡贴角、各块矩形都在窗口内、可点区域互相重叠、弹出方向、窗口原点与锚点互逆）。UI 和 Tauri 没有自动化测试，靠实机验证。
+Vitest 只测纯逻辑（`src/**/*.test.ts`，70 个）：温度 → 状态映射、锁定状态（锁定了就不看温度、存下来的值要合法）、WMO 天气码、单位换算与取整（-3.5 → -4，不是 JS 默认的 -3）、Open-Meteo 响应归一化（含 null → 0、逐小时截取）、曲线平滑与线性映射、温度计液面比例、布局（小鸡贴角、各块矩形都在窗口内、可点区域互相重叠、弹出方向、窗口原点与锚点互逆）。UI 和 Tauri 没有自动化测试，靠实机验证。
 
 ## 提交约定
 

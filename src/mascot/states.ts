@@ -44,3 +44,13 @@ export const STATE_INFO: Record<ChickenState, StateInfo> = {
 export function stateInfo(state: ChickenState): StateInfo {
   return STATE_INFO[state];
 }
+
+/** 小鸡该用哪个状态：锁定了就用锁定的，否则看温度 */
+export function resolveState(locked: ChickenState | null | undefined, celsius: number): ChickenState {
+  return locked ?? stateFromCelsius(celsius);
+}
+
+/** 是不是合法的状态 id。存下来的锁定状态要过这一道：旧版本没这个字段、手改坏了，都算没锁定 */
+export function isChickenState(value: unknown): value is ChickenState {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(STATE_INFO, value);
+}

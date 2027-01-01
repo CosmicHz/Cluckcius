@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { ChickenState } from "../mascot/states";
 import { onTrayRefresh } from "../platform/tauri";
 import {
   readSettings,
@@ -25,12 +26,15 @@ export interface WeatherState {
   place: Place | null;
   placeSource: PlaceSource;
   unit: Unit;
+  /** 锁定的小鸡状态；null 表示跟着温度走 */
+  lockedState: ChickenState | null;
 }
 
 export interface WeatherActions {
   refresh: () => Promise<void>;
   setPlace: (place: Place) => Promise<void>;
   setUnit: (unit: Unit) => Promise<void>;
+  setLockedState: (state: ChickenState | null) => Promise<void>;
 }
 
 const samePlace = (a: Place, b: Place) => a.latitude === b.latitude && a.longitude === b.longitude;
@@ -49,6 +53,7 @@ export function useWeather(): WeatherState & WeatherActions {
   const [place, setPlaceState] = useState<Place | null>(null);
   const [placeSource, setPlaceSource] = useState<PlaceSource>("auto");
   const [unit, setUnitState] = useState<Unit>("c");
+  const [lockedState, setLockedStateState] = useState<ChickenState | null>(null);
 
   const inflight = useRef<Promise<void> | null>(null);
   // refresh 只依赖最新的 place/unit，不重建函数
@@ -62,6 +67,7 @@ export function useWeather(): WeatherState & WeatherActions {
       const settings = await readSettings();
       if (cancelled) return;
       setUnitState(settings.unit);
+      setLockedStateState(settings.lockedState);
 
       let next: Place;
       let source: PlaceSource;
@@ -153,5 +159,24 @@ export function useWeather(): WeatherState & WeatherActions {
     await writeSettings({ ...settings, unit: next });
   }, []);
 
-  return { data, loading, stale, error, place, placeSource, unit, refresh, setPlace, setUnit };
+  const setLockedState = useCallback(async (next: ChickenState | null) => {
+    setLockedStateState(next);
+    const settings = await readSettings();
+    await writeSettings({ ...settings, lockedState: next });
+  }, []);
+
+  return {
+    data,
+    loading,
+    stale,
+    error,
+    place,
+    placeSource,
+    unit,
+    lockedState,
+    refresh,
+    setPlace,
+    setUnit,
+    setLockedState,
+  };
 }
