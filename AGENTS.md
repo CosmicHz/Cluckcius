@@ -9,8 +9,8 @@
 ## 不可破坏的约束
 
 1. **Rust 侧只做窗口和托盘，业务逻辑全部在 TypeScript。** `src-tauri/src/` 目前只有两个文件，保持这样；不要往 Rust 里搬业务
-2. **插图是占位素材，不要打磨。** 用户会另外找专业模型画正式插图。改视觉时只保证"结构正确、可替换"，不要花时间调小鸡的造型。可替换点：
-   - 小鸡 `src/mascot/Chicken.tsx`，输入只有 `state` 和 `precip`
+2. **插图是占位素材，不要打磨。** 用户会另外找专业模型画正式插图。改视觉时只保证"结构正确、可替换"，不要花时间调小鸡的造型。可替换点（组件接口都不用动）：
+   - 小鸡 `src/mascot/Chicken.tsx`，输入只有 `state` 和 `precip`，动画 keyframes 在 `Chicken.module.css`。新素材若是每个状态一张图，把 `<g className={styles.inner}>` 里的内容换成 `<image href=...>` 即可
    - 天气图标 `src/components/WeatherIcon.tsx`，按 `IconKey` 分支
    - 应用图标 `assets/app-icon.svg` → `pnpm tauri icon assets/app-icon.svg`
 3. **界面文字、注释、commit message 用中文**，标识符和命令用英文。文案要短、口语化（"冻鸡 · 瑟瑟发抖"、"刚刚"）
@@ -56,6 +56,51 @@ pnpm tauri build    # Windows：NSIS 安装包；macOS / Linux 由 src-tauri/tau
   - Linux 的 GTK 依赖本机装不上（WSL 里也没有），没法 check；没有 Mac / Linux 实机
 
 ## 架构
+
+### 目录
+
+```
+src/
+  App.tsx             三种形态（待机 / 悬停 / 详情）的切换、拖动 vs 点击、光标进出、失焦关闭
+  platform/
+    layout.ts         布局纯函数：尺寸常量、小鸡贴角、各块矩形、可点区域、弹出方向（有单测）
+    tauri.ts          窗口摆放、命中区域登记、托盘桥接
+    store.ts          持久化（settings.json）
+    http.ts           GET 请求封装（Tauri 下走 plugin-http 绕过 CORS）
+  weather/
+    useWeather.ts     启动定位、刷新、缓存、离线
+    openMeteo.ts      预报接口 + 数据归一化
+    geocode.ts        城市搜索、IP 定位
+    wmoCodes.ts       WMO 天气码 → 中文 + 图标
+    types.ts          WeatherData / Place 等类型
+  mascot/
+    Chicken.tsx         小鸡（占位画法，可整体替换，见约束 2）
+    Chicken.module.css  小鸡的动画 keyframes
+    states.ts           温度 → 状态、文案、强调色；锁定状态在这里算（resolveState）
+  components/
+    Widget.tsx          待机形态：温度计 + 小鸡（锁定时多一把 🔒）
+    HoverTip.tsx        悬停气泡
+    DetailsPanel.tsx    详情面板，内含 TempCurve / DailyList / Settings
+    TempCurve.tsx       24 小时温度曲线（SVG）
+    DailyList.tsx       未来 5 天预报
+    Thermometer.tsx     温度计（SVG）
+    WeatherIcon.tsx     天气图标，按 IconKey 分支
+    Settings.tsx        设置：城市 / 单位 / 小鸡状态 / 置顶 / 自启 / 刷新
+    Dropdown.tsx        自绘下拉。别用原生 <select>：弹出列表由系统画，WebView2 里白底白字
+  utils/
+    format.ts           toCelsius、温度取整、相对时间
+    geometry.ts         点列 → 平滑 SVG path、线性映射
+  styles/
+    global.css          CSS 变量、字体、透明背景
+    app.css             各形态的样式（含自绘下拉）
+src-tauri/
+  src/lib.rs        插件注册、单实例、关闭 = 隐藏、鼠标穿透轮询（三个平台共用，穿透方式各写各的）
+  src/tray.rs       托盘菜单；"置顶 / 自启"的唯一事实来源
+  capabilities/     前端能调用的 Tauri API 和能访问的域名白名单
+  tauri.macos.conf.json / tauri.linux.conf.json   这两个平台的打包目标（基础配置只打 nsis）
+assets/app-icon.svg 图标源文件
+.cargo/config.toml  项目级 Cargo 镜像（rsproxy.cn），不需要可删
+```
 
 ### 三种形态
 
@@ -138,7 +183,7 @@ IP 定位踩过的坑：`ipapi.co` 在国内被 Cloudflare 拦截；`r.inews.qq.
 - [ ] 改了 `bundle` 里的路径类配置（`licenseFile`、`resources` 等）→ 跑一次 `pnpm tauri build`。`cargo check` 不解析这些路径，只有打包时才会报错；相对路径以 `src-tauri/` 为基准，仓库根目录的文件是 `../xxx`（不是 `../../`）
 - [ ] 实机验证（`pnpm tauri dev`）：待机无底板、悬停气泡出现 / 消失、点击展开、Esc 收起、拖动不误触、透明区域能点穿、托盘菜单
 - [ ] 看"切换时小鸡有没有错位"要抓帧：PowerShell `CopyFromScreen` 循环 60fps 存变化的帧再拼图肉眼看，肉眼看实时画面分辨不出 1~2 帧的问题
-- [ ] 截图验证用浏览器预览（`pnpm dev` → <http://localhost:1420>，深色背景 + 派发 `mousemove`（坐标落在小鸡上）/ `mousedown`+`mouseup` 事件切形态；浏览器里没有穿透，窗口透明区域会挡住），不要把带用户桌面内容的截图放进仓库
+- [ ] 截图验证用浏览器预览（`pnpm dev` → <http://localhost:1420>，深色背景 + 派发 `mousemove`（坐标落在小鸡上）/ `mousedown`+`mouseup` 事件切形态；浏览器里没有穿透，窗口透明区域会挡住；设置存 localStorage，托盘 / 置顶 / 自启不可用），不要把带用户桌面内容的截图放进仓库
 - [ ] 需要看应用内网络请求或运行时状态时：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223 pnpm tauri dev`，再用 CDP 执行 JS
 
 ## 测试
