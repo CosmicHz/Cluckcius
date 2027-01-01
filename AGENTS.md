@@ -41,7 +41,7 @@ pnpm tauri build    # NSIS 安装包
 - `.cargo/config.toml` 配了 rsproxy.cn 镜像（这个网络下 crates.io 直连每个请求约 7 秒）。不要删
 - `cargo check` 要求 `dist/` 存在（`frontendDist`）；没有就先 `pnpm build`
 - 在 Git Bash 里 `taskkill /F /IM x.exe` 会被路径转换吃掉 `/F`，加 `MSYS_NO_PATHCONV=1`
-- 杀掉 `pnpm tauri dev` 的 shell 后，`clucksius.exe` 和 Vite（端口 1420）会变成孤儿进程，要按 PID 清理，否则下次启动被单实例拦住
+- 用 TaskStop 停掉后台的 `pnpm tauri dev` / `pnpm dev` 之后，`clucksius.exe`、Vite（端口 1420）和它们的 pnpm 父进程会变成孤儿进程继续运行。**必须按 PID 清理**（`netstat -ano | grep :1420` 找 Vite），否则下次启动被单实例拦住、端口被占，用户自己也没法测试
 
 ## 架构
 
