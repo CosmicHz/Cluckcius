@@ -26,6 +26,11 @@ tauri-plugin-store = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 
+# 鼠标穿透要直接改 Win32 扩展样式（见 lib.rs）。版本和 tauri / tao 用的一致，不会多编译一份
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"]
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

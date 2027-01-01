@@ -3,102 +3,64 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   availableMonitors,
   currentMonitor,
+  cursorPosition as rawCursorPosition,
   getCurrentWindow,
   LogicalSize,
   PhysicalPosition,
   primaryMonitor,
 } from "@tauri-apps/api/window";
 import { isTauri } from "./http";
+import {
+  anchorFrom,
+  pickDir,
+  windowOrigin,
+  WINDOW,
+  WIDGET,
+  type Dir,
+  type Layout,
+  type Mode,
+  type Point,
+  type Rect,
+} from "./layout";
 
 /**
- * 三种形态（尺寸均为逻辑像素）：
- *   idle     待机：只有温度计 + 小鸡，窗口透明无边框
- *   hover    悬停：小鸡旁边多一个气泡（温度 / 体感 / 地点）
- *   details  点击：小鸡下方多一个详情面板
- * 所有形态都以"小鸡左上角"（anchor）为锚点，弹出层按屏幕空间决定往哪边展开。
+ * 把窗口摆到让小鸡落在 anchor（物理像素）上。
+ * 只在启动和拖动后调用——切换形态不动窗口，见 layout.ts。
  */
-export const PAD = 6;
-export const GAP = 8;
-export const WIDGET = { width: 128, height: 120 };
-export const TOOLTIP = { width: 170, height: 66 };
-export const PANEL = { width: 320, height: 400 };
-
-export type Mode = "idle" | "hover" | "details";
-export type HDir = "right" | "left";
-export type VDir = "down" | "up";
-
-export interface Layout {
-  mode: Mode;
-  /** 水平弹出方向；idle 下无所谓 */
-  hDir: HDir;
-  /** 垂直弹出方向；idle / hover 下无所谓 */
-  vDir: VDir;
-}
-
-export interface Point {
-  x: number;
-  y: number;
-}
-
-export const IDLE_LAYOUT: Layout = { mode: "idle", hDir: "right", vDir: "down" };
-
-export function windowSize(mode: Mode): { width: number; height: number } {
-  const idle = { width: WIDGET.width + PAD * 2, height: WIDGET.height + PAD * 2 };
-  switch (mode) {
-    case "idle":
-      return idle;
-    case "hover":
-      return { width: idle.width + GAP + TOOLTIP.width, height: idle.height };
-    case "details":
-      return {
-        width: Math.max(idle.width, PANEL.width + PAD * 2),
-        height: idle.height + GAP + PANEL.height,
-      };
-  }
-}
-
-/** 小鸡左上角在窗口内的偏移 */
-export function widgetOffset(layout: Layout): Point {
-  const size = windowSize(layout.mode);
-  return {
-    x: layout.hDir === "right" ? PAD : size.width - PAD - WIDGET.width,
-    y: layout.vDir === "down" ? PAD : size.height - PAD - WIDGET.height,
-  };
-}
-
-/** 把窗口摆成指定形态，保持小鸡在屏幕上的位置（anchor，物理像素）不动 */
-export async function applyLayout(anchor: Point, layout: Layout): Promise<void> {
+export async function applyLayout(anchor: Point, dir: Dir, resize = false): Promise<void> {
   if (!isTauri()) return;
   const w = getCurrentWindow();
-  const size = windowSize(layout.mode);
-  const off = widgetOffset(layout);
   const sf = await w.scaleFactor();
-  await w.setSize(new LogicalSize(size.width, size.height));
-  await w.setPosition(
-    new PhysicalPosition(anchor.x - Math.round(off.x * sf), anchor.y - Math.round(off.y * sf)),
-  );
+  if (resize) await w.setSize(new LogicalSize(WINDOW.width, WINDOW.height));
+  const o = windowOrigin(anchor, dir, sf);
+  await w.setPosition(new PhysicalPosition(o.x, o.y));
 }
 
-/** 当前小鸡左上角的屏幕坐标 */
-export async function currentAnchor(layout: Layout): Promise<Point> {
+/** 当前小鸡左上角的屏幕坐标（物理像素） */
+export async function currentAnchor(dir: Dir): Promise<Point> {
   if (!isTauri()) return { x: 0, y: 0 };
   const w = getCurrentWindow();
   const [pos, sf] = await Promise.all([w.outerPosition(), w.scaleFactor()]);
-  const off = widgetOffset(layout);
-  return { x: pos.x + Math.round(off.x * sf), y: pos.y + Math.round(off.y * sf) };
+  return anchorFrom({ x: pos.x, y: pos.y }, dir, sf);
 }
 
-/** 按屏幕空间决定弹出方向：放得下就向右 / 向下，放不下翻到另一边 */
+/** 按屏幕空间决定弹出方向。窗口尺寸是按详情面板定的，所以方向只取决于 anchor 离屏幕边缘多远 */
 export async function chooseLayout(mode: Mode, anchor: Point): Promise<Layout> {
-  const layout: Layout = { mode, hDir: "right", vDir: "down" };
-  if (!isTauri()) return layout;
-  const [mon, sf] = await Promise.all([currentMonitor(), getCurrentWindow().scaleFactor()]);
-  if (!mon) return layout;
-  const size = windowSize(mode);
-  const phys = (v: number) => Math.round(v * sf);
-  layout.hDir = anchor.x + phys(size.width) <= mon.position.x + mon.size.width ? "right" : "left";
-  layout.vDir = anchor.y + phys(size.height) <= mon.position.y + mon.size.height ? "down" : "up";
-  return layout;
+  const dir: Dir = { hDir: "right", vDir: "down" };
+  if (!isTauri()) return { mode, ...dir };
+  const [monitors, sf] = await Promise.all([availableMonitors(), getCurrentWindow().scaleFactor()]);
+  // 以 anchor 所在的那块屏幕为准
+  const mon =
+    monitors.find(
+      (m) =>
+        anchor.x >= m.position.x &&
+        anchor.x < m.position.x + m.size.width &&
+        anchor.y >= m.position.y &&
+        anchor.y < m.position.y + m.size.height,
+    ) ?? (await currentMonitor());
+  if (!mon) return { mode, ...dir };
+  const screen: Rect = { x: mon.position.x, y: mon.position.y, w: mon.size.width, h: mon.size.height };
+  return { mode, ...pickDir(anchor, sf, screen) };
 }
 
 /** 第一次启动：主屏幕中央 */
@@ -133,8 +95,26 @@ export async function showWithoutFocus(): Promise<void> {
   await w.setFocusable(true);
 }
 
-export async function startDragging(): Promise<void> {
-  if (isTauri()) await getCurrentWindow().startDragging();
+// ---- 拖动：自己按光标位移挪窗口 ----
+// 不用 startDragging（系统拖动）：系统拖动不许窗口上边缘出屏，而这个窗口固定 540 高，
+// 小鸡在屏幕下半部（面板朝上弹）时就拖不到 y < 414 的地方
+
+export async function windowPosition(): Promise<Point> {
+  if (!isTauri()) return { x: 0, y: 0 };
+  const p = await getCurrentWindow().outerPosition();
+  return { x: p.x, y: p.y };
+}
+
+/** 光标的屏幕坐标（物理像素） */
+export async function cursorPosition(): Promise<Point> {
+  if (!isTauri()) return { x: 0, y: 0 };
+  const p = await rawCursorPosition();
+  return { x: p.x, y: p.y };
+}
+
+export async function setWindowPosition(p: Point): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().setPosition(new PhysicalPosition(p.x, p.y));
 }
 
 const noop: UnlistenFn = () => {};
@@ -150,6 +130,19 @@ export function onWindowBlur(handler: () => void): Promise<UnlistenFn> {
   return getCurrentWindow().onFocusChanged(({ payload }) => {
     if (!payload) handler();
   });
+}
+
+// ---- 鼠标穿透：窗口比可见内容大，光标不在可点区域里时由 Rust 让窗口对鼠标透明 ----
+
+/** 登记当前能点到的区域（逻辑像素，相对窗口左上角）。每次调用 Rust 都会立刻重新判定一次，所以光标离开时也调它 */
+export async function updateHitRects(rects: Rect[]): Promise<void> {
+  if (isTauri()) await invoke("update_hit_rects", { rects });
+}
+
+/** 穿透状态下光标回到了可点区域：窗口恢复响应。这时窗口收不到 mouseenter，靠这个事件补上 */
+export function onHitEnter(handler: () => void): Promise<UnlistenFn> {
+  if (!isTauri()) return Promise.resolve(noop);
+  return listen("hit://enter", () => handler());
 }
 
 // ---- 置顶 / 自启：Rust 侧是唯一事实来源，这里只是桥接 ----

@@ -18,9 +18,14 @@
 5. **单一事实来源**：
    - "始终置顶 / 开机自启"归 Rust（`tray.rs`），前端只能通过 `setPinned` / `setAutostart` 改，并监听 `settings://changed` 同步
    - 其他设置（城市、单位、窗口位置、天气缓存）归前端（`src/platform/store.ts` → `settings.json`）
-6. **窗口几何只能通过 `applyLayout` 改。** 三种形态都以"小鸡左上角"（anchor）为锚点，直接调 `setSize` / `setPosition` 会把锚点算错、把记住的位置写坏。改尺寸 → 改 `src/platform/tauri.ts` 里的常量（`WIDGET` / `TOOLTIP` / `PANEL` / `PAD` / `GAP`），并同步 `tauri.conf.json` 的初始窗口尺寸 = 待机尺寸
-7. **前端能调的 Tauri API 是白名单制**：用到新的 `@tauri-apps/api` 调用，必须在 `src-tauri/capabilities/default.json` 加对应 permission，否则运行时报 "not allowed on the configured scope"；新的请求域名加到同一文件的 `http:default` scope
-8. 不要动用户运行时数据：`%APPDATA%\com.clucksius.app\{settings,tray}.json`。不要提交 `.zcode/`（已在 .gitignore）
+6. **窗口固定 332 × 540，切换形态绝不动窗口。** 三种形态只改 DOM；`applyLayout` 只在启动和拖动后换角时调用。
+   原因：WebView2 在窗口挪动后会把**上一帧画面钉在新窗口左上角多显示 1~2 帧**，只要切形态时窗口原点会动，小鸡就一定错位 / 被挤一下（v0.1.0 就是这么闪的）。
+   不要为了"省面积"把待机窗口缩回去。窗口尺寸 = `WINDOW`（`src/platform/layout.ts`），改常量要同步 `tauri.conf.json` 的初始尺寸
+7. **透明区域靠 Rust 轮询做鼠标穿透。** 窗口比可见内容大得多，光标不在前端登记的可点区域（`hitRects`）里时窗口对鼠标透明（`WS_EX_TRANSPARENT`）。
+   这套在 `src-tauri/src/lib.rs` 的 `hit` 模块里；前端只通过 `updateHitRects` 登记区域、靠 `hit://enter` 得知光标回来了。
+   **不要用 tao / Tauri 的 `set_ignore_cursor_events` / `setIgnoreCursorEvents`**：它给窗口加 `WS_EX_LAYERED` 却不调 `SetLayeredWindowAttributes`，整个窗口连画面一起消失
+8. **前端能调的 Tauri API 是白名单制**：用到新的 `@tauri-apps/api` 调用，必须在 `src-tauri/capabilities/default.json` 加对应 permission，否则运行时报 "not allowed on the configured scope"；新的请求域名加到同一文件的 `http:default` scope
+9. 不要动用户运行时数据：`%APPDATA%\com.clucksius.app\{settings,tray}.json`。不要提交 `.zcode/`（已在 .gitignore）
 
 ## 命令
 
@@ -47,20 +52,33 @@ pnpm tauri build    # NSIS 安装包
 
 ### 三种形态
 
-`src/platform/tauri.ts` 定义，`App.tsx` 切换：
+布局的纯函数都在 `src/platform/layout.ts`（有单测），`App.tsx` 切换。窗口固定 `WINDOW` = 332 × 540（装得下详情面板），透明无边框无阴影：
 
-| 形态 | 窗口（逻辑像素） | 内容 |
+| 形态 | 内容 | 可点区域（`hitRects`） |
 |---|---|---|
-| `idle` | 140 × 132 | 温度计 + 小鸡，窗口透明无边框无阴影 |
-| `hover` | 318 × 132 | 小鸡右侧 / 左侧多一个气泡 |
-| `details` | 332 × 540 | 小鸡下方 / 上方多一个详情面板 |
+| `idle` | 温度计 + 小鸡 | 小鸡 |
+| `hover` | 小鸡右侧 / 左侧多一个气泡 | 小鸡 + 气泡 |
+| `details` | 小鸡下方 / 上方多一个详情面板 | 小鸡 + 面板 |
 
-切换流程 `setMode(mode)`：从窗口当前位置反推 anchor → `chooseLayout` 按显示器空间决定弹出方向（右/左、下/上）→ `applyLayout` 改窗口尺寸和位置。程序改几何期间用 `applying` 标志忽略 `onMoved`，免得把中间态写进持久化。
+- 三种形态都以"小鸡左上角"（anchor，物理像素）为锚点。弹出方向（`hDir` / `vDir`）由 `pickDir` 按 anchor 离屏幕边缘的距离决定，小鸡贴在窗口对应的角上（`widgetPos`）
+- `setMode(mode)` 只改 DOM，窗口一个像素都不动（约束 6）
+- 拖过后小鸡跨过了翻转边界（`chooseLayout` 的结果变了）：`reanchor` 分三步换角，每步等前一帧画完——① 收起弹出层 ② 小鸡在 DOM 里挪到另一个角 ③ `applyLayout` 挪窗口把小鸡放回原处。顺序不能乱，否则又会撞上 WebView2 的旧画面
+
+### 鼠标穿透（`src-tauri/src/lib.rs` 的 `hit` 模块）
+
+窗口比可见内容大，多出来的地方必须能点穿到下面的程序：
+
+- 前端每次形态变化都 `invoke("update_hit_rects", { rects })` 登记可点区域（逻辑像素，相对窗口）
+- Rust 起一个线程：窗口在响应鼠标且区域没变就阻塞睡觉；前端改区域 / 光标离开 / 窗口挪动 / 显隐变化都会唤醒它立刻重新判定；处于穿透状态时每 16ms 查一次 `GetCursorPos`，光标回到区域里就取消穿透并 emit `hit://enter`
+- 穿透 = 加 `WS_EX_TRANSPARENT`；前提是窗口得分层（`WS_EX_LAYERED`）并 `SetLayeredWindowAttributes(255)`。启动时设一次，之后只切 `TRANSPARENT` 这一位
+- tao 改任何窗口标志（show / 置顶 / 可聚焦）都会把扩展样式整个重写，把这两个位冲掉，所以轮询每次都顺手补回来（自愈）
 
 ### 交互（都在 `App.tsx`）
 
-- 悬停：`mouseenter` → `hover`；`mouseleave` 后等 150ms 再确认（改窗口尺寸可能引起一瞬间的假 leave）
-- 点击：自己实现的"拖动 vs 点击"——`mousedown` 记起点，移动超过 4px 调 `startDragging()`，原地松开才切换 `details`。**不要用 `data-tauri-drag-region`**，它会在 mousedown 时立刻开始拖，点击就没了
+- 光标进 / 出可见内容不靠 `mouseenter` / `mouseleave`（窗口比内容大，而且穿透时根本收不到事件），靠 `mousemove` 的坐标对 `hitRects` 做命中判断；穿透状态下由 `hit://enter` 补上
+- 悬停：光标进小鸡 → `hover`；离开后等 150ms 再收（期间挪回来就不收）。离开的同时立刻让窗口穿透，透明区域不会吃掉下面程序的点击
+- 点击：自己实现的"拖动 vs 点击"——`mousedown` 记起点，移动超过 4px 算拖动，原地松开才切换 `details`。**不要用 `data-tauri-drag-region`**，它会在 mousedown 时立刻开始拖，点击就没了
+- 拖动：自己按光标位移 `setPosition`，**不用 `startDragging`**——系统拖动不许窗口上边缘出屏，窗口 540 高时小鸡在屏幕下半部就拖不到上面去
 - 关闭详情：失焦（`onWindowBlur`）、Esc、✕、再点一下小鸡
 - 启动：首帧渲染后才 `showWithoutFocus()`（`setFocusable(false)` → `show()` → `setFocusable(true)`），否则开机时会抢焦点
 
@@ -84,8 +102,12 @@ useWeather ──► App ──► Widget（待机：Thermometer + Chicken）
 |---|---|---|
 | JS → Rust | `invoke("get_settings")` | 读 `{ pinned, autostart }` |
 | JS → Rust | `invoke("set_pinned", { value })` / `set_autostart` | 改置顶 / 自启，Rust 负责应用并同步托盘勾选 |
+| JS → Rust | `invoke("update_hit_rects", { rects })` | 登记可点区域，并让穿透轮询立刻重新判定 |
 | Rust → JS | emit `settings://changed` | 托盘菜单改了置顶 / 自启 |
 | Rust → JS | emit `tray://refresh` | 托盘"立即刷新" |
+| Rust → JS | emit `hit://enter` | 穿透状态下光标回到了可点区域 |
+
+应用自己的 command（`get_settings` 等）不需要在 capabilities 里登记，只有插件和 `core:` 的调用要。
 
 持久化：前端 `settings.json`（`settings` 键：place / placeSource / unit / window；`weather` 键：缓存），Rust `tray.json`（`pinned`）。两边刻意分开文件。
 
@@ -100,15 +122,17 @@ IP 定位踩过的坑：`ipapi.co` 在国内被 Cloudflare 拦截；`r.inews.qq.
 - [ ] 新增 Tauri API 调用 → `capabilities/default.json` 加 permission
 - [ ] 新增请求域名 → `capabilities/default.json` 的 `http:default` scope
 - [ ] 新增持久化字段 → `StoredSettings` + `DEFAULT_SETTINGS`，考虑旧版本数据没有该字段的情况
-- [ ] 改了窗口尺寸常量 → `tauri.conf.json` 初始尺寸 = 待机尺寸；`app.css` 里对应元素的尺寸
+- [ ] 改了尺寸常量（`WIDGET` / `TOOLTIP` / `PANEL` / `PAD` / `GAP`）→ `WINDOW` 跟着变，`tauri.conf.json` 初始尺寸 = `WINDOW`；`layout.test.ts` 里写死的 332 × 540 也要改
+- [ ] 加了新的可见块 → `rectOf` 算它的矩形，`hitRects` 决定它在哪些形态下可点
 - [ ] `pnpm typecheck` && `pnpm test` && `cd src-tauri && cargo check`
-- [ ] 实机验证（`pnpm tauri dev`）：待机无底板、悬停气泡出现/消失、点击展开、Esc 收起、拖动不误触、托盘菜单
-- [ ] 截图验证用浏览器预览（`pnpm dev` → <http://localhost:1420>，深色背景 + 派发 `mouseover` / `mousedown`+`mouseup` 事件切形态），不要把带用户桌面内容的截图放进仓库
+- [ ] 实机验证（`pnpm tauri dev`）：待机无底板、悬停气泡出现 / 消失、点击展开、Esc 收起、拖动不误触、透明区域能点穿、托盘菜单
+- [ ] 看"切换时小鸡有没有错位"要抓帧：PowerShell `CopyFromScreen` 循环 60fps 存变化的帧再拼图肉眼看，肉眼看实时画面分辨不出 1~2 帧的问题
+- [ ] 截图验证用浏览器预览（`pnpm dev` → <http://localhost:1420>，深色背景 + 派发 `mousemove`（坐标落在小鸡上）/ `mousedown`+`mouseup` 事件切形态；浏览器里没有穿透，窗口透明区域会挡住），不要把带用户桌面内容的截图放进仓库
 - [ ] 需要看应用内网络请求或运行时状态时：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223 pnpm tauri dev`，再用 CDP 执行 JS
 
 ## 测试
 
-Vitest 只测纯逻辑（`src/**/*.test.ts`，52 个）：温度 → 状态映射、WMO 天气码、单位换算与取整（-3.5 → -4，不是 JS 默认的 -3）、Open-Meteo 响应归一化（含 null → 0、逐小时截取）、曲线平滑与线性映射、温度计液面比例。UI 和 Tauri 没有自动化测试，靠实机验证。
+Vitest 只测纯逻辑（`src/**/*.test.ts`，66 个）：温度 → 状态映射、WMO 天气码、单位换算与取整（-3.5 → -4，不是 JS 默认的 -3）、Open-Meteo 响应归一化（含 null → 0、逐小时截取）、曲线平滑与线性映射、温度计液面比例、布局（小鸡贴角、各块矩形都在窗口内、可点区域互相重叠、弹出方向、窗口原点与锚点互逆）。UI 和 Tauri 没有自动化测试，靠实机验证。
 
 ## 提交约定
 

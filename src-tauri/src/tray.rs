@@ -107,9 +107,11 @@ fn toggle_visibility(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
         if w.is_visible().unwrap_or(false) {
             let _ = w.hide();
+            crate::window_visibility_changed(false);
         } else {
             let _ = w.show();
             let _ = w.set_focus();
+            crate::window_visibility_changed(true);
         }
     }
 }

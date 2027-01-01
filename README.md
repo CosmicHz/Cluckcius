@@ -86,9 +86,10 @@ pnpm tauri build    # 出安装包
 
 ```
 src/
-  App.tsx           三种形态（待机 / 悬停 / 详情）的切换、拖动 vs 点击、失焦关闭
+  App.tsx           三种形态（待机 / 悬停 / 详情）的切换、拖动 vs 点击、光标进出、失焦关闭
   platform/
-    tauri.ts        窗口布局：尺寸常量、锚点、弹出方向、托盘桥接
+    layout.ts       布局纯函数：尺寸常量、小鸡贴角、各块矩形、可点区域、弹出方向（有单测）
+    tauri.ts        窗口摆放、命中区域登记、托盘桥接
     store.ts        持久化（settings.json）
     http.ts         GET 请求封装（Tauri 下走 plugin-http 绕过 CORS）
   weather/
@@ -101,12 +102,17 @@ src/
     states.ts       温度 → 状态、文案、强调色
   components/       Widget（待机）/ HoverTip / DetailsPanel / TempCurve / DailyList / WeatherIcon / Settings / Thermometer
 src-tauri/
-  src/lib.rs        插件注册、单实例、关闭 = 隐藏
+  src/lib.rs        插件注册、单实例、关闭 = 隐藏、鼠标穿透轮询
   src/tray.rs       托盘菜单；"置顶 / 自启"的唯一事实来源
   capabilities/     前端能调用的 Tauri API 和能访问的域名白名单
 assets/app-icon.svg 图标源文件
 .cargo/config.toml  项目级 Cargo 镜像（rsproxy.cn），不需要可删
 ```
+
+**实现上值得一提的两点**（细节见 [AGENTS.md](AGENTS.md)）：
+
+- 窗口固定 332 × 540（装得下详情面板），三种形态只改页面、不动窗口。WebView2 在窗口挪动后会把上一帧画面钉在新位置多显示一两帧，切换时挪窗口小鸡就会闪；不动窗口就没事。
+- 窗口比看到的内容大得多，光标不在小鸡 / 气泡 / 面板上时窗口对鼠标透明，点得到下面的东西。
 
 ## 替换插图
 
