@@ -3,6 +3,13 @@ import { STATE_INFO, stateInfo, type ChickenState } from "../mascot/states";
 import type { AppSettings } from "../platform/tauri";
 import { describePlace, searchCities } from "../weather/geocode";
 import type { Place, Unit } from "../weather/types";
+import { Dropdown, type DropdownOption } from "./Dropdown";
+
+/** 小鸡状态的选项，"" 表示跟随温度 */
+const LOCK_OPTIONS: DropdownOption[] = [
+  { value: "", label: "跟随温度" },
+  ...Object.values(STATE_INFO).map((s) => ({ value: s.id, label: s.label })),
+];
 
 interface Props {
   unit: Unit;
@@ -137,20 +144,13 @@ export function Settings({
 
       <div className="field">
         <span className="fieldLabel">小鸡状态</span>
-        <select
-          className="select"
-          aria-label="小鸡状态"
+        <Dropdown
           value={lockedState ?? ""}
+          options={LOCK_OPTIONS}
+          ariaLabel="小鸡状态"
           disabled={busy}
-          onChange={(e) => void run(() => onLockedState(e.target.value ? (e.target.value as ChickenState) : null))}
-        >
-          <option value="">跟随温度</option>
-          {Object.values(STATE_INFO).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => void run(() => onLockedState(v ? (v as ChickenState) : null))}
+        />
       </div>
       {lockedState && <div className="hint">已锁定为「{stateInfo(lockedState).label}」，不再跟温度走</div>}
 
