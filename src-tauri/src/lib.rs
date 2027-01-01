@@ -18,49 +18,41 @@ pub struct HitRect {
 /// 前端登记当前能点到的区域。每次调用都让命中轮询立刻重新判定一次，所以光标离开时前端也会再调
 #[tauri::command]
 fn update_hit_rects(rects: Vec<HitRect>) {
-    #[cfg(windows)]
     hit::set_rects(rects);
-    #[cfg(not(windows))]
-    let _ = rects;
 }
 
 /// 窗口显隐变了（托盘、关闭 = 隐藏、重复启动）：隐藏期间光标可能早就挪走了，让命中轮询重新判定
 pub fn window_visibility_changed(visible: bool) {
-    #[cfg(windows)]
     hit::visibility_changed(visible);
-    #[cfg(not(windows))]
-    let _ = visible;
 }
 
 /// 鼠标穿透：窗口固定比可见内容大，靠"光标不在可点区域里就对鼠标透明"让透明区域不吃点击。
 ///
-/// 不能用 tao 的 `set_ignore_cursor_events`：它给窗口加 WS_EX_LAYERED 却不调 SetLayeredWindowAttributes，
-/// 整个窗口（包括 WebView2 画面）会直接消失。这里自己改样式：分层一次（透明度 255，看起来和不分层一样），
-/// 之后只切 WS_EX_TRANSPARENT。
-#[cfg(windows)]
+/// 三个平台共用下面这一条轮询线程，只有"怎么读光标"和"怎么让窗口对鼠标透明"各写各的：
+/// - Windows：穿透 = 加 WS_EX_TRANSPARENT。不能用 tao 的 `set_ignore_cursor_events`——它给窗口加
+///   WS_EX_LAYERED 却不调 SetLayeredWindowAttributes，整个窗口（包括 WebView2 画面）会直接消失。
+///   所以自己改样式：分层一次（透明度 255，看起来和不分层一样），之后只切 TRANSPARENT 这一位
+/// - macOS / Linux：直接用 `set_ignore_cursor_events`，那边没有这个问题
+/// - Wayland：不给应用全局坐标（光标问出来永远是 0,0），没法判断，干脆不穿透——
+///   宁可透明区域吃掉点击，也不能让小鸡本身点不了
 mod hit {
     use super::HitRect;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{channel, Receiver};
     use std::sync::Mutex;
     use tauri::{AppHandle, Emitter, WebviewWindow};
-    use windows::Win32::Foundation::{COLORREF, HWND, POINT};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos,
-        GWL_EXSTYLE, LWA_ALPHA, SWP_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, WINDOW_EX_STYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
-    };
 
     /// 前端事件：窗口对鼠标透明的时候，光标回到了可点区域里
     const EVENT_HIT_ENTER: &str = "hit://enter";
-    /// 多久检查一次光标。前端每次改区域、看到光标离开都会唤醒轮询，所以这只决定"光标重新进入"的延迟
+    /// 多久检查一次光标。前端每次改区域、看到光标离开都会唤醒轮询，所以这只决定"光标重新进入"的延迟。
+    /// Windows 上 GetCursorPos 是个很便宜的系统调用；其他平台要转一道主线程，别太勤
+    #[cfg(windows)]
     const POLL: std::time::Duration = std::time::Duration::from_millis(16);
+    #[cfg(not(windows))]
+    const POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
     struct State {
         rects: Vec<HitRect>,
-        /// 窗口左上角（物理像素）和缩放，用来把逻辑坐标的区域换算到屏幕上
-        origin: (i32, i32),
-        scale: f64,
         /// 当前是否对鼠标透明
         transparent: bool,
         /// 前端每改一次区域、窗口每挪一次就 +1；轮询记下已处理的版本，没变化且窗口在响应鼠标时就不用查
@@ -70,14 +62,22 @@ mod hit {
 
     static STATE: Mutex<State> = Mutex::new(State {
         rects: Vec::new(),
-        origin: (0, 0),
-        scale: 1.0,
         transparent: false,
         version: 1,
         checked: 0,
     });
+    /// 窗口左上角（物理像素）和缩放，来自 Moved / ScaleFactorChanged 事件，用来把逻辑坐标的区域换算到屏幕上
+    static GEOMETRY: Mutex<((i32, i32), f64)> = Mutex::new(((0, 0), 1.0));
     static VISIBLE: AtomicBool = AtomicBool::new(true);
     static WAKE: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
+
+    /// 轮询线程操作窗口用的句柄。
+    /// Windows 上轮询在别的线程里直接改窗口样式，HWND 是裸指针不能搬进线程，按整数存；
+    /// 其他平台直接拿着窗口对象调 tauri 的 API（内部会转给主线程）
+    #[cfg(windows)]
+    struct Target(isize);
+    #[cfg(not(windows))]
+    struct Target(WebviewWindow);
 
     fn wake() {
         if let Some(tx) = WAKE.lock().unwrap().as_ref() {
@@ -85,65 +85,67 @@ mod hit {
         }
     }
 
-    pub fn set_rects(rects: Vec<HitRect>) {
-        let mut s = STATE.lock().unwrap();
-        s.rects = rects;
-        s.version += 1;
-        drop(s);
+    /// 区域、窗口位置、显隐变了：版本 +1 并叫醒轮询
+    fn bump() {
+        STATE.lock().unwrap().version += 1;
         wake();
+    }
+
+    pub fn set_rects(rects: Vec<HitRect>) {
+        STATE.lock().unwrap().rects = rects;
+        bump();
     }
 
     pub fn moved(x: i32, y: i32) {
-        let mut s = STATE.lock().unwrap();
-        if s.origin != (x, y) {
-            s.origin = (x, y);
-            s.version += 1;
-            drop(s);
-            wake();
+        let mut g = GEOMETRY.lock().unwrap();
+        if g.0 == (x, y) {
+            return;
         }
+        g.0 = (x, y);
+        drop(g);
+        bump();
     }
 
     pub fn scaled(scale: f64) {
-        let mut s = STATE.lock().unwrap();
-        s.scale = scale;
-        s.version += 1;
-        drop(s);
-        wake();
+        GEOMETRY.lock().unwrap().1 = scale;
+        bump();
     }
 
     pub fn visibility_changed(visible: bool) {
         VISIBLE.store(visible, Ordering::Relaxed);
-        let mut s = STATE.lock().unwrap();
-        s.version += 1;
-        drop(s);
-        wake();
+        bump();
     }
 
-    /// 在 setup 里调用（主线程）：记下窗口初始位置和缩放，把窗口设成分层的，然后开始轮询。
-    /// 放在 tray::create 之后——它会改窗口标志，把扩展样式整个重写
+    /// 在 setup 里调用（主线程）：记下窗口初始位置和缩放，然后开始轮询。
+    /// 放在 tray::create 之后——它会改窗口标志，Windows 上会把扩展样式整个重写
     pub fn start(app: &AppHandle, window: &WebviewWindow) {
-        let Ok(hwnd) = window.hwnd() else {
-            return;
-        };
         {
-            let mut s = STATE.lock().unwrap();
+            let mut g = GEOMETRY.lock().unwrap();
             if let Ok(p) = window.outer_position() {
-                s.origin = (p.x, p.y);
+                g.0 = (p.x, p.y);
             }
             if let Ok(sf) = window.scale_factor() {
-                s.scale = sf;
+                g.1 = sf;
             }
         }
-        set_click_through(hwnd, false);
+        #[cfg(windows)]
+        let target = {
+            let Ok(hwnd) = window.hwnd() else {
+                return;
+            };
+            set_click_through(&Target(hwnd.0 as isize), false);
+            Target(hwnd.0 as isize)
+        };
+        #[cfg(not(windows))]
+        let target = Target(window.clone());
+
         let (tx, rx) = channel::<()>();
         *WAKE.lock().unwrap() = Some(tx);
         let app = app.clone();
-        // HWND 里是裸指针，不能直接搬进线程，按整数传
-        let raw = hwnd.0 as isize;
-        std::thread::spawn(move || poll(app, HWND(raw as *mut core::ffi::c_void), rx));
+        std::thread::spawn(move || poll(app, target, rx));
     }
 
-    fn poll(app: AppHandle, hwnd: HWND, rx: Receiver<()>) {
+    fn poll(app: AppHandle, target: Target, rx: Receiver<()>) {
         let mut first = true;
         loop {
             if !first {
@@ -160,22 +162,22 @@ mod hit {
             }
             first = false;
 
-            let (rects, origin, scale, version) = {
+            let (rects, version) = {
                 let s = STATE.lock().unwrap();
-                (s.rects.clone(), s.origin, s.scale, s.version)
+                (s.rects.clone(), s.version)
             };
-            let mut cursor = POINT::default();
-            let inside = unsafe { GetCursorPos(&mut cursor) }.is_ok()
-                && rects.iter().any(|r| {
-                    let x = (cursor.x - origin.0) as f64 / scale;
-                    let y = (cursor.y - origin.1) as f64 / scale;
-                    x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
-                });
-            set_click_through(hwnd, !inside);
+            let inside = cursor_inside(&target, &rects);
 
             let mut s = STATE.lock().unwrap();
-            s.checked = version;
             let entered = inside && s.transparent;
+            // Windows 每轮都重设一次（tao 改任何窗口标志都会把样式冲掉，见 set_click_through）；其他平台只在状态变了时切
+            #[cfg(windows)]
+            set_click_through(&target, !inside);
+            #[cfg(not(windows))]
+            if inside == s.transparent {
+                set_click_through(&target, !inside);
+            }
+            s.checked = version;
             s.transparent = !inside;
             drop(s);
             if entered && VISIBLE.load(Ordering::Relaxed) {
@@ -185,10 +187,58 @@ mod hit {
         }
     }
 
+    /// 光标是否落在任一可点区域里
+    fn hit_at(cursor_x: f64, cursor_y: f64, rects: &[HitRect]) -> bool {
+        let ((ox, oy), scale) = *GEOMETRY.lock().unwrap();
+        let x = (cursor_x - ox as f64) / scale;
+        let y = (cursor_y - oy as f64) / scale;
+        rects.iter().any(|r| x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    }
+
+    #[cfg(windows)]
+    fn cursor_inside(target: &Target, rects: &[HitRect]) -> bool {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+        let _ = target;
+        let mut cursor = POINT::default();
+        unsafe { GetCursorPos(&mut cursor) }.is_ok() && hit_at(cursor.x as f64, cursor.y as f64, rects)
+    }
+
+    /// 问不到光标位置就当作"在里面"，宁可多响应也不能让小鸡点不了
+    #[cfg(not(windows))]
+    fn cursor_inside(target: &Target, rects: &[HitRect]) -> bool {
+        if on_wayland() {
+            return true;
+        }
+        target
+            .0
+            .cursor_position()
+            .map(|p| hit_at(p.x, p.y, rects))
+            .unwrap_or(true)
+    }
+
+    /// tao 在 Wayland 下问光标永远答 (0,0)，拿它算命中会把窗口永远置成穿透
+    #[cfg(not(windows))]
+    fn on_wayland() -> bool {
+        static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *CACHE.get_or_init(|| {
+            std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v.eq_ignore_ascii_case("wayland"))
+        })
+    }
+
     /// 让窗口对鼠标透明 / 恢复响应。
     /// tao 改任何窗口标志（show、置顶、可聚焦）时都会把扩展样式整个重写，把这两个位冲掉，
     /// 所以每次都按当前状态补回去，而不是只在切换时改一次
-    fn set_click_through(hwnd: HWND, on: bool) {
+    #[cfg(windows)]
+    fn set_click_through(target: &Target, on: bool) {
+        use windows::Win32::Foundation::{COLORREF, HWND};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetLayeredWindowAttributes, SetWindowLongW, GWL_EXSTYLE, LWA_ALPHA,
+            WINDOW_EX_STYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        };
+
+        let hwnd = HWND(target.0 as *mut core::ffi::c_void);
         unsafe {
             let ex = WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
             let mut want = ex;
@@ -209,8 +259,18 @@ mod hit {
         }
     }
 
+    #[cfg(not(windows))]
+    fn set_click_through(target: &Target, on: bool) {
+        let _ = target.0.set_ignore_cursor_events(on);
+    }
+
     /// 改完扩展样式要带 SWP_FRAMECHANGED 再 SetWindowPos 一次才生效
-    fn refresh_frame(hwnd: HWND) {
+    #[cfg(windows)]
+    fn refresh_frame(hwnd: windows::Win32::Foundation::HWND) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+
         unsafe {
             let _ = SetWindowPos(
                 hwnd,
@@ -251,7 +311,9 @@ pub fn run() {
         ])
         .setup(|app| {
             tray::create(app.handle())?;
-            #[cfg(windows)]
+            // 常驻小组件不进 Dock 和 Cmd+Tab
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             if let Some(window) = app.get_webview_window("main") {
                 hit::start(app.handle(), &window);
             }
@@ -266,9 +328,7 @@ pub fn run() {
                     window_visibility_changed(false);
                 }
                 // 窗口挪了 / 缩放变了，可点区域在屏幕上的位置跟着变，让轮询重新判定
-                #[cfg(windows)]
                 tauri::WindowEvent::Moved(p) => hit::moved(p.x, p.y),
-                #[cfg(windows)]
                 tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } => hit::scaled(*scale_factor),
                 _ => {}
             }

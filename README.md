@@ -1,6 +1,6 @@
 # 盯冻鸡 (Clucksius)
 
-Windows 桌面温度小组件。桌面上就一只随温度变换状态的小鸡和一支温度计，没有底板、不占地方：
+Windows 桌面温度小组件（macOS / Linux 能自己构建，见「安装」）。桌面上就一只随温度变换状态的小鸡和一支温度计，没有底板、不占地方：
 鼠标移上去看具体温度，点一下看详情。Cluck + Celsius，谐音"叮咚鸡"。
 
 | 待机 | 悬停 |
@@ -60,9 +60,11 @@ src-tauri\target\release\bundle\nsis\Clucksius_x.y.z_x64-setup.exe
 
 安装后从开始菜单启动"Clucksius"。第一次启动会自动定位城市；想换城市：点小鸡 → ⚙ → 搜索。
 
+**macOS / Linux**：代码是跨平台的，`pnpm tauri build` 在 macOS 上出 `.dmg`，Linux 上出 `.deb` / `.AppImage`（Linux 先装 [Tauri 的前置依赖](https://v2.tauri.app/start/prerequisites/)，Ubuntu / Debian 是 `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf` 这几个）。但作者只在 Windows 上开发和测试，这两个平台**没有实机验证过**，有问题欢迎提 issue。Linux 请用 X11 会话：Wayland 不给应用全局坐标，小鸡拖不动、透明区域也会挡住点击。
+
 ## 开发
 
-前置：Node ≥ 20、pnpm、Rust 工具链（MSVC）、WebView2 Runtime。
+前置：Node ≥ 20、pnpm、Rust 工具链（MSVC）、WebView2 Runtime。macOS / Linux 的前置依赖见 [Tauri 文档](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
 pnpm install
@@ -102,9 +104,10 @@ src/
     states.ts       温度 → 状态、文案、强调色
   components/       Widget（待机）/ HoverTip / DetailsPanel / TempCurve / DailyList / WeatherIcon / Settings / Thermometer
 src-tauri/
-  src/lib.rs        插件注册、单实例、关闭 = 隐藏、鼠标穿透轮询
+  src/lib.rs        插件注册、单实例、关闭 = 隐藏、鼠标穿透轮询（三个平台共用，穿透方式各写各的）
   src/tray.rs       托盘菜单；"置顶 / 自启"的唯一事实来源
   capabilities/     前端能调用的 Tauri API 和能访问的域名白名单
+  tauri.macos.conf.json / tauri.linux.conf.json   这两个平台的打包目标（基础配置只打 nsis）
 assets/app-icon.svg 图标源文件
 .cargo/config.toml  项目级 Cargo 镜像（rsproxy.cn），不需要可删
 ```

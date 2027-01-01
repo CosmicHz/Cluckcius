@@ -4,7 +4,7 @@
 
 ## 这是什么
 
-「盯冻鸡」(Clucksius)：Windows 桌面常驻温度小组件。桌面上只有一支温度计和一只随温度变换状态的小鸡，悬停看温度，点击看详情。Tauri 2 + React 19 + Vite + TypeScript，pnpm 管理；天气数据 Open-Meteo（免 Key）。
+「盯冻鸡」(Clucksius)：桌面常驻温度小组件，主力平台 Windows（macOS / Linux 能编但没实机验证过，见约束 8）。桌面上只有一支温度计和一只随温度变换状态的小鸡，悬停看温度，点击看详情。Tauri 2 + React 19 + Vite + TypeScript，pnpm 管理；天气数据 Open-Meteo（免 Key）。
 
 ## 不可破坏的约束
 
@@ -21,11 +21,12 @@
 6. **窗口固定 332 × 540，切换形态绝不动窗口。** 三种形态只改 DOM；`applyLayout` 只在启动和拖动后换角时调用。
    原因：WebView2 在窗口挪动后会把**上一帧画面钉在新窗口左上角多显示 1~2 帧**，只要切形态时窗口原点会动，小鸡就一定错位 / 被挤一下（v0.1.0 就是这么闪的）。
    不要为了"省面积"把待机窗口缩回去。窗口尺寸 = `WINDOW`（`src/platform/layout.ts`），改常量要同步 `tauri.conf.json` 的初始尺寸
-7. **透明区域靠 Rust 轮询做鼠标穿透。** 窗口比可见内容大得多，光标不在前端登记的可点区域（`hitRects`）里时窗口对鼠标透明（`WS_EX_TRANSPARENT`）。
-   这套在 `src-tauri/src/lib.rs` 的 `hit` 模块里；前端只通过 `updateHitRects` 登记区域、靠 `hit://enter` 得知光标回来了。
-   **不要用 tao / Tauri 的 `set_ignore_cursor_events` / `setIgnoreCursorEvents`**：它给窗口加 `WS_EX_LAYERED` 却不调 `SetLayeredWindowAttributes`，整个窗口连画面一起消失
-8. **前端能调的 Tauri API 是白名单制**：用到新的 `@tauri-apps/api` 调用，必须在 `src-tauri/capabilities/default.json` 加对应 permission，否则运行时报 "not allowed on the configured scope"；新的请求域名加到同一文件的 `http:default` scope
-9. 不要动用户运行时数据：`%APPDATA%\com.clucksius.app\{settings,tray}.json`。不要提交 `.zcode/`（已在 .gitignore）
+7. **透明区域靠 Rust 轮询做鼠标穿透。** 窗口比可见内容大得多，光标不在前端登记的可点区域（`hitRects`）里时窗口对鼠标透明。
+   这套在 `src-tauri/src/lib.rs` 的 `hit` 模块里，三个平台共用一条轮询线程；前端只通过 `updateHitRects` 登记区域、靠 `hit://enter` 得知光标回来了。
+   **Windows 上不要用 tao / Tauri 的 `set_ignore_cursor_events` / `setIgnoreCursorEvents`**：它给窗口加 `WS_EX_LAYERED` 却不调 `SetLayeredWindowAttributes`，整个窗口连画面一起消失，所以 Windows 自己改扩展样式；macOS / Linux 没这个问题，直接用它。Wayland 拿不到全局坐标，干脆不穿透
+8. **三个平台都能编，但只有 Windows 实机验证过。** 作者的开发机只有 Windows；macOS / Linux 的代码只能靠 `cargo check --target` 和读源码保证，改到平台相关的代码时在 commit message 里说清楚"未实机验证"，别写成"已支持"
+9. **前端能调的 Tauri API 是白名单制**：用到新的 `@tauri-apps/api` 调用，必须在 `src-tauri/capabilities/default.json` 加对应 permission，否则运行时报 "not allowed on the configured scope"；新的请求域名加到同一文件的 `http:default` scope
+10. 不要动用户运行时数据：`%APPDATA%\com.clucksius.app\{settings,tray}.json`。不要提交 `.zcode/`（已在 .gitignore）
 
 ## 命令
 
@@ -35,7 +36,8 @@ pnpm tauri dev      # 开发模式，首次编译约 4 分钟（429 个 crate）
 pnpm typecheck      # tsc --noEmit
 pnpm test           # vitest
 cd src-tauri && cargo check
-pnpm tauri build    # NSIS 安装包
+cd src-tauri && cargo check --target x86_64-apple-darwin   # 顺带检查 macOS / Linux 共用的那段（见下）
+pnpm tauri build    # Windows：NSIS 安装包；macOS / Linux 由 src-tauri/tauri.<platform>.conf.json 指定目标
 ```
 
 本机（作者的开发机）环境上要注意：
@@ -47,6 +49,10 @@ pnpm tauri build    # NSIS 安装包
 - `cargo check` 要求 `dist/` 存在（`frontendDist`）；没有就先 `pnpm build`
 - 在 Git Bash 里 `taskkill /F /IM x.exe` 会被路径转换吃掉 `/F`，加 `MSYS_NO_PATHCONV=1`
 - 用 TaskStop 停掉后台的 `pnpm tauri dev` / `pnpm dev` 之后，`clucksius.exe`、Vite（端口 1420）和它们的 pnpm 父进程会变成孤儿进程继续运行。**必须按 PID 清理**（`netstat -ano | grep :1420` 找 Vite），否则下次启动被单实例拦住、端口被占，用户自己也没法测试
+- 本机只装了 Windows 工具链。`cargo check --target x86_64-apple-darwin` 能编过 `#[cfg(not(windows))]` 那段（Linux 走的是同一段代码），但要先过两道坎：
+  - darwin 的 std 装不上：工具链是从清华镜像装的，`multirust-channel-manifest.toml` 里写死了镜像的绝对 URL（`RUSTUP_DIST_SERVER` 管不了），而镜像上没有这个文件。办法是从 static.rust-lang.org 下 `rust-std-<版本>-x86_64-apple-darwin.tar.xz`，核对 sha256 等于 manifest 里的 `xz_hash`，再把里面的 `lib/rustlib/x86_64-apple-darwin` 目录拷进 `D:\Rust\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib\rustlib\`（已经拷过）
+  - 没有能编 darwin 的 C 编译器：ring / sqlite 的 build script 会挂。`cargo check` 不链接，用两个只建空文件的 `cc.cmd` / `ar.cmd` 顶替（`CC_` / `AR_` / `RANLIB_x86_64_apple_darwin` 环境变量）再加 `DOCS_RS=1` 就能过。脚本是 `%TEMP%\darwin-check.sh` 和 `%TEMP%\fakecc\`，丢了按这两条重写
+  - Linux 的 GTK 依赖本机装不上（WSL 里也没有），没法 check；没有 Mac / Linux 实机
 
 ## 架构
 
@@ -69,9 +75,11 @@ pnpm tauri build    # NSIS 安装包
 窗口比可见内容大，多出来的地方必须能点穿到下面的程序：
 
 - 前端每次形态变化都 `invoke("update_hit_rects", { rects })` 登记可点区域（逻辑像素，相对窗口）
-- Rust 起一个线程：窗口在响应鼠标且区域没变就阻塞睡觉；前端改区域 / 光标离开 / 窗口挪动 / 显隐变化都会唤醒它立刻重新判定；处于穿透状态时每 16ms 查一次 `GetCursorPos`，光标回到区域里就取消穿透并 emit `hit://enter`
-- 穿透 = 加 `WS_EX_TRANSPARENT`；前提是窗口得分层（`WS_EX_LAYERED`）并 `SetLayeredWindowAttributes(255)`。启动时设一次，之后只切 `TRANSPARENT` 这一位
-- tao 改任何窗口标志（show / 置顶 / 可聚焦）都会把扩展样式整个重写，把这两个位冲掉，所以轮询每次都顺手补回来（自愈）
+- Rust 起一个线程：窗口在响应鼠标且区域没变就阻塞睡觉；前端改区域 / 光标离开 / 窗口挪动 / 显隐变化都会唤醒它立刻重新判定；处于穿透状态时定时查一次光标位置（Windows 16ms，其他平台 50ms——那边要转一道主线程），光标回到区域里就取消穿透并 emit `hit://enter`
+- 怎么"对鼠标透明"各平台不同：
+  - Windows：加 `WS_EX_TRANSPARENT`；前提是窗口得分层（`WS_EX_LAYERED`）并 `SetLayeredWindowAttributes(255)`。启动时设一次，之后只切 `TRANSPARENT` 这一位。tao 改任何窗口标志（show / 置顶 / 可聚焦）都会把扩展样式整个重写，把这两个位冲掉，所以轮询每次都顺手补回去（自愈）
+  - macOS / Linux：`window.set_ignore_cursor_events(on)`，只在状态变化时调
+  - Wayland：光标位置问出来永远是 (0,0)，判断不了，干脆不穿透（透明区域会挡点击，但小鸡至少能点）
 
 ### 交互（都在 `App.tsx`）
 
@@ -80,7 +88,7 @@ pnpm tauri build    # NSIS 安装包
 - 点击：自己实现的"拖动 vs 点击"——`mousedown` 记起点，移动超过 4px 算拖动，原地松开才切换 `details`。**不要用 `data-tauri-drag-region`**，它会在 mousedown 时立刻开始拖，点击就没了
 - 拖动：自己按光标位移 `setPosition`，**不用 `startDragging`**——系统拖动不许窗口上边缘出屏，窗口 540 高时小鸡在屏幕下半部就拖不到上面去
 - 关闭详情：失焦（`onWindowBlur`）、Esc、✕、再点一下小鸡
-- 启动：首帧渲染后才 `showWithoutFocus()`（`setFocusable(false)` → `show()` → `setFocusable(true)`），否则开机时会抢焦点
+- 启动：首帧渲染后才 `showWithoutFocus()`（`setFocusable(false)` → `show()` → `setFocusable(true)`），否则开机时会抢焦点。macOS 上 `setup` 里还把应用设成 `Accessory`，不进 Dock 和 Cmd+Tab
 
 ### 数据流
 
@@ -125,6 +133,8 @@ IP 定位踩过的坑：`ipapi.co` 在国内被 Cloudflare 拦截；`r.inews.qq.
 - [ ] 改了尺寸常量（`WIDGET` / `TOOLTIP` / `PANEL` / `PAD` / `GAP`）→ `WINDOW` 跟着变，`tauri.conf.json` 初始尺寸 = `WINDOW`；`layout.test.ts` 里写死的 332 × 540 也要改
 - [ ] 加了新的可见块 → `rectOf` 算它的矩形，`hitRects` 决定它在哪些形态下可点
 - [ ] `pnpm typecheck` && `pnpm test` && `cd src-tauri && cargo check`
+- [ ] 动了 `lib.rs` 里平台相关的代码（`#[cfg(windows)]` / `#[cfg(not(windows))]`）或 `tauri.conf.json` → `cargo check --target x86_64-apple-darwin`，想想 Linux 上会怎样；打包目标按平台放在 `src-tauri/tauri.<platform>.conf.json`，别把 dmg / deb 加进基础配置
+- [ ] 改了 `bundle` 里的路径类配置（`licenseFile`、`resources` 等）→ 跑一次 `pnpm tauri build`。`cargo check` 不解析这些路径，只有打包时才会报错；相对路径以 `src-tauri/` 为基准，仓库根目录的文件是 `../xxx`（不是 `../../`）
 - [ ] 实机验证（`pnpm tauri dev`）：待机无底板、悬停气泡出现 / 消失、点击展开、Esc 收起、拖动不误触、透明区域能点穿、托盘菜单
 - [ ] 看"切换时小鸡有没有错位"要抓帧：PowerShell `CopyFromScreen` 循环 60fps 存变化的帧再拼图肉眼看，肉眼看实时画面分辨不出 1~2 帧的问题
 - [ ] 截图验证用浏览器预览（`pnpm dev` → <http://localhost:1420>，深色背景 + 派发 `mousemove`（坐标落在小鸡上）/ `mousedown`+`mouseup` 事件切形态；浏览器里没有穿透，窗口透明区域会挡住），不要把带用户桌面内容的截图放进仓库
