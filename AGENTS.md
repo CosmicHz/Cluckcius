@@ -20,8 +20,9 @@
    - "始终置顶 / 开机自启"归 Rust（`tray.rs`），前端只能通过 `setPinned` / `setAutostart` 改，并监听 `settings://changed` 同步
    - 其他设置（城市、单位、窗口位置、天气缓存）归前端（`src/platform/store.ts` → `settings.json`）
 6. **窗口固定 332 × 540，切换形态绝不动窗口。** 三种形态只改 DOM；`applyLayout` 只在启动和拖动后换角时调用。
-   原因：WebView2 在窗口挪动后会把**上一帧画面钉在新窗口左上角多显示 1~2 帧**，只要切形态时窗口原点会动，小鸡就一定错位 / 被挤一下（v0.1.0 就是这么闪的）。
-   不要为了"省面积"把待机窗口缩回去。窗口尺寸 = `WINDOW`（`src/platform/layout.ts`），改常量要同步 `tauri.conf.json` 的初始尺寸
+   坑：WebView2 在窗口挪动后会**把上一帧画面钉在新窗口左上角多显示 1~2 帧**才刷新。之前切形态就是挪窗口的，于是小鸡在屏幕下半部（详情往上弹）、贴屏幕右边（气泡往左弹）时，肉眼都能看到小鸡错位、被挤一下；改成窗口一个像素不动、弹出层在 DOM 里换位置才根治。
+   同一个坑的另一面：不要为了"省面积"把待机窗口缩回去。
+   窗口尺寸 = `WINDOW`（`src/platform/layout.ts`），改常量要同步 `tauri.conf.json` 的初始尺寸
 7. **透明区域靠 Rust 轮询做鼠标穿透。** 窗口比可见内容大得多，光标不在前端登记的可点区域（`hitRects`）里时窗口对鼠标透明。
    这套在 `src-tauri/src/lib.rs` 的 `hit` 模块里，三个平台共用一条轮询线程；前端只通过 `updateHitRects` 登记区域、靠 `hit://enter` 得知光标回来了。
    **Windows 上不要用 tao / Tauri 的 `set_ignore_cursor_events` / `setIgnoreCursorEvents`**：它给窗口加 `WS_EX_LAYERED` 却不调 `SetLayeredWindowAttributes`，整个窗口连画面一起消失，所以 Windows 自己改扩展样式；macOS / Linux 没这个问题，直接用它。Wayland 拿不到全局坐标，干脆不穿透
