@@ -141,6 +141,10 @@ IP 定位本身有误差（运营商的 IP 池经常跨市）。同样手选城�
 - 天气与地理编码：[Open-Meteo](https://open-meteo.com/)（CC BY 4.0，面板里已署名）
 - IP 定位：[ip-api.com](https://ip-api.com/)、[ipwho.is](https://ipwho.is/)
 
+## 许可证
+
+[MIT](LICENSE)，随便用。天气数据来自 Open-Meteo，按 CC BY 4.0 另算。
+
 ## 给 AI 代理
 
 在本仓库干活的约定、命令、坑和检查清单都在 [AGENTS.md](AGENTS.md)。
