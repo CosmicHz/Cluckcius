@@ -1,0 +1,59 @@
+:root {
+  color-scheme: dark;
+  --bg: rgba(22, 24, 30, 0.92);
+  --bg-elevated: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #f2f4f8;
+  --text-muted: rgba(242, 244, 248, 0.58);
+  --text-faint: rgba(242, 244, 248, 0.36);
+  /* 强调色由 App 按小鸡状态写入 */
+  --accent: #8ce99a;
+  --accent-soft: rgba(140, 233, 154, 0.18);
+  --radius: 20px;
+
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI",
+    "PingFang SC", system-ui, -apple-system, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* 窗口是透明的，背景必须透明 */
+html,
+body {
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  color: var(--text);
+  user-select: none;
+  cursor: default;
+}
+
+#root {
+  width: 100vw;
+  height: 100vh;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+}
+
+ul {
+  list-style: none;
+}

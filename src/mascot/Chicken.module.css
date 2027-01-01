@@ -1,0 +1,136 @@
+/* 小鸡动画。根元素上的状态类决定用哪组动画。 */
+
+.chicken {
+  display: block;
+  overflow: visible;
+}
+
+.inner {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: breathe 3.2s ease-in-out infinite;
+}
+
+/* 冷：发抖；冰封抖得更厉害 */
+.freezing .inner {
+  animation: shiver 0.16s linear infinite;
+}
+.frozen .inner {
+  animation: shiver 0.09s linear infinite;
+}
+
+.eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 4.5s infinite;
+}
+
+.wing {
+  transform-box: fill-box;
+  transform-origin: 20% 50%;
+}
+.hot .wing {
+  animation: fan 0.45s ease-in-out infinite alternate;
+}
+.roasted .wing {
+  animation: fan 0.2s linear infinite alternate;
+}
+
+/* 热气：三条错开 */
+.steam path {
+  transform-box: fill-box;
+  animation: steam 1.6s ease-out infinite;
+  opacity: 0;
+}
+.steam path:nth-child(2) {
+  animation-delay: 0.5s;
+}
+.steam path:nth-child(3) {
+  animation-delay: 1s;
+}
+
+/* 汗滴 */
+.drop {
+  transform-box: fill-box;
+  animation: drop 1.4s ease-in infinite;
+}
+
+/* 哈白气 */
+.puff {
+  transform-box: fill-box;
+  animation: puff 2.4s ease-out infinite;
+  opacity: 0;
+}
+
+/* 雨雪：六颗错落 */
+.flake {
+  transform-box: fill-box;
+  animation: fall 1.1s linear infinite;
+  opacity: 0;
+}
+.snow .flake {
+  animation-name: snowfall;
+  animation-duration: 3s;
+}
+.flake:nth-child(2) { animation-delay: 0.2s; }
+.flake:nth-child(3) { animation-delay: 0.6s; }
+.flake:nth-child(4) { animation-delay: 0.35s; }
+.flake:nth-child(5) { animation-delay: 0.8s; }
+.flake:nth-child(6) { animation-delay: 0.5s; }
+
+@keyframes breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.035); }
+}
+
+@keyframes shiver {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  25% { transform: translateX(-1.2px) rotate(-1deg); }
+  75% { transform: translateX(1.2px) rotate(1deg); }
+}
+
+@keyframes blink {
+  0%, 93%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+
+@keyframes fan {
+  from { transform: rotate(0); }
+  to { transform: rotate(-38deg); }
+}
+
+@keyframes steam {
+  0% { transform: translateY(4px); opacity: 0; }
+  30% { opacity: 0.85; }
+  100% { transform: translateY(-12px); opacity: 0; }
+}
+
+@keyframes drop {
+  0% { transform: translateY(0); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateY(16px); opacity: 0; }
+}
+
+@keyframes puff {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  25% { opacity: 0.7; }
+  100% { transform: translate(14px, -4px) scale(1.3); opacity: 0; }
+}
+
+@keyframes fall {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(60px); opacity: 0; }
+}
+
+@keyframes snowfall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate(6px, 60px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chicken * {
+    animation: none !important;
+  }
+}

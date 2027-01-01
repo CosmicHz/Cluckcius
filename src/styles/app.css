@@ -1,0 +1,491 @@
+.window {
+  width: 100vw;
+  height: 100vh;
+  padding: 12px; /* 给卡片阴影留的透明边 */
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 306px;
+  height: 166px;
+  padding: 14px 18px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: width 0.22s ease, height 0.22s ease;
+}
+
+.isExpanded .card {
+  width: 336px;
+  height: 516px;
+}
+
+/* 顶部的强调色光晕 */
+.card::before {
+  content: "";
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  top: -30%;
+  height: 55%;
+  background: radial-gradient(closest-side, var(--accent-soft), transparent);
+  pointer-events: none;
+}
+
+/* 整张卡片都是拖动区（data-tauri-drag-region 在根上）：
+   子元素默认不接收鼠标事件，这样点到哪里都能拖；控件除外 */
+.card * {
+  pointer-events: none;
+}
+.card button,
+.card input,
+.card .cityList {
+  pointer-events: auto;
+}
+
+/* ---------- 紧凑态 ---------- */
+
+.compact {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  height: 138px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.updated {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  margin: 2px 0;
+}
+
+/* 温度计：球泡略微越出主行，贴着卡片下沿 */
+.thermo {
+  flex: none;
+  width: 24px;
+  height: 110px;
+  margin: -6px 0 -4px;
+  overflow: visible;
+}
+
+.thermo .tube {
+  fill: rgba(255, 255, 255, 0.05);
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1;
+}
+
+.thermo .mercury {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--level, 0));
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), fill 0.4s ease;
+}
+
+.thermo .bulb {
+  fill: var(--accent);
+  transition: fill 0.4s ease;
+}
+
+.thermo .bulbShine {
+  fill: rgba(255, 255, 255, 0.35);
+}
+
+.thermo .glassShine {
+  fill: rgba(255, 255, 255, 0.16);
+}
+
+.thermo .tick {
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+.thermo .marker {
+  fill: rgba(255, 255, 255, 0.5);
+}
+
+.mascot {
+  flex: none;
+  width: 88px;
+  height: 88px;
+}
+
+.tempBlock {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.temp {
+  font-size: 60px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -3px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.4s ease;
+}
+
+.temp .unit {
+  margin-left: 3px;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.feels {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.state {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.range svg {
+  display: block;
+}
+
+/* ---------- 展开态 ---------- */
+
+.details,
+.settings {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding-top: 12px;
+  animation: fadeIn 0.2s ease both;
+}
+
+.details {
+  gap: 10px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr) 26px;
+  gap: 6px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.metricLabel {
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+.metricValue {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gear {
+  align-self: stretch;
+  border-radius: 10px;
+  font-size: 16px;
+  color: var(--text-muted);
+}
+
+.gear:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.section h3 {
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+.curve {
+  display: block;
+  width: 100%;
+}
+
+.curveTick {
+  font-size: 10px;
+  fill: var(--text-faint);
+}
+
+.curveTemp {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.daily li {
+  display: grid;
+  grid-template-columns: 32px 18px 32px 1fr 32px;
+  align-items: center;
+  gap: 6px;
+  height: 19px;
+  font-size: 12px;
+}
+
+.daily .day,
+.daily .min,
+.daily .max {
+  font-variant-numeric: tabular-nums;
+}
+
+.daily .icon {
+  display: flex;
+  color: var(--text-muted);
+}
+
+.daily .min {
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.daily .max {
+  text-align: right;
+}
+
+.daily .bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-elevated);
+}
+
+.daily .fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.8;
+}
+
+.attrib {
+  margin-top: auto;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+/* ---------- 设置 ---------- */
+
+.settings {
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.sectionHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sectionHeader h3 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.textBtn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.textBtn:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.field {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.fieldLabel {
+  color: var(--text-muted);
+}
+
+.fieldValue {
+  font-weight: 600;
+}
+
+.cityInput {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  outline: none;
+}
+
+.cityInput:focus {
+  border-color: var(--accent);
+}
+
+.cityList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 92px;
+  margin: -6px 0;
+  overflow-y: auto;
+}
+
+.cityList::-webkit-scrollbar {
+  width: 6px;
+}
+
+.cityList::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.cityList button {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cityList button:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+
+.hint {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.hint.error {
+  color: #ff8a80;
+}
+
+.segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.segmented button {
+  padding: 3px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.segmented button.on {
+  background: var(--accent);
+  color: #14161b;
+  font-weight: 600;
+}
+
+.field input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.refreshBtn {
+  height: 30px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+.refreshBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.refreshBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

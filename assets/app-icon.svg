@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFC25C"/>
+      <stop offset="1" stop-color="#FF7A1A"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFE9D6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background -->
+  <circle cx="512" cy="512" r="484" fill="url(#bg)"/>
+
+  <!-- comb -->
+  <g fill="#E8402A">
+    <ellipse cx="512" cy="330" rx="170" ry="90"/>
+    <circle cx="420" cy="270" r="78"/>
+    <circle cx="512" cy="236" r="92"/>
+    <circle cx="604" cy="270" r="78"/>
+  </g>
+
+  <!-- head -->
+  <ellipse cx="512" cy="590" rx="310" ry="300" fill="url(#body)"/>
+
+  <!-- cheeks -->
+  <ellipse cx="372" cy="630" rx="44" ry="28" fill="#FFB3B3" opacity="0.85"/>
+  <ellipse cx="652" cy="630" rx="44" ry="28" fill="#FFB3B3" opacity="0.85"/>
+
+  <!-- eyes -->
+  <circle cx="416" cy="540" r="36" fill="#2B1D14"/>
+  <circle cx="608" cy="540" r="36" fill="#2B1D14"/>
+  <circle cx="428" cy="526" r="11" fill="#FFFFFF"/>
+  <circle cx="620" cy="526" r="11" fill="#FFFFFF"/>
+
+  <!-- beak -->
+  <polygon points="452,586 572,586 512,668" fill="#FB8C00"/>
+  <polygon points="480,640 544,640 512,676" fill="#E65100"/>
+
+  <!-- wattle -->
+  <ellipse cx="476" cy="704" rx="30" ry="42" fill="#E8402A"/>
+  <ellipse cx="548" cy="704" rx="30" ry="42" fill="#E8402A"/>
+</svg>

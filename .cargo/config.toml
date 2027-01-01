@@ -1,0 +1,14 @@
+# 项目级 Cargo 配置：使用 rsproxy.cn（国内镜像）替代 crates.io，仅对本项目生效。
+# 不需要的话删掉本文件即可，Cargo.lock 中的 source 会随之重新解析。
+
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[registries.rsproxy]
+index = "sparse+https://rsproxy.cn/index/"
+
+[net]
+git-fetch-with-cli = true
